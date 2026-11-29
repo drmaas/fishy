@@ -15,6 +15,7 @@ from pathlib import Path
 from fishy_pipeline.states.wi.sample_bench import (
     DEFAULT_FIXTURE,
     SAMPLE_SEED,
+    _load_partial_results,
     _raster_pages_for_map,
     kept_wbics,
     load_fixture,
@@ -207,6 +208,30 @@ class SampleBenchHarnessTest(unittest.TestCase):
             pages = _raster_pages_for_map("0000001a", rasters, source)
             self.assertEqual([page["page"] for page in pages], [0, 1])
             self.assertTrue(all(Path(page["path"]).name.startswith("0000001a-p") for page in pages))
+
+    def test_partial_results_round_trip_for_resume(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "results.json"
+            path.write_text(
+                json.dumps(
+                    {
+                        "items": [
+                            {
+                                "wbic": "0000001",
+                                "iou": 0.9,
+                                "qa_status": "auto",
+                                "reasons": [],
+                                "warp": {"status": "ok"},
+                            }
+                        ]
+                    }
+                ),
+                encoding="utf-8",
+            )
+            items = _load_partial_results(path)
+            self.assertEqual(len(items), 1)
+            self.assertEqual(items[0]["wbic"], "0000001")
+            self.assertEqual(_load_partial_results(Path(tmp) / "missing.json"), [])
 
 
 if __name__ == "__main__":

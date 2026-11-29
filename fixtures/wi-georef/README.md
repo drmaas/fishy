@@ -15,6 +15,10 @@ PYTHONPATH=pipeline python3 -m fishy_pipeline --state wi sample-bench measure \
   --work-dir pipeline/work/wi \
   --out pipeline/work/wi/sample-9288-results.json
 
+# Resume a partial measure (keeps lakes already in --out):
+PYTHONPATH=pipeline python3 -m fishy_pipeline --state wi sample-bench measure \
+  --resume --out pipeline/work/wi/sample-9288-results.json
+
 # Compare measure output to a baseline fixture (usually origin/main's copy):
 PYTHONPATH=pipeline python3 -m fishy_pipeline --state wi sample-bench scorecard \
   --results pipeline/work/wi/sample-9288-results.json \

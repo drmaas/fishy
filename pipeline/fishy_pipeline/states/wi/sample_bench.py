@@ -417,6 +417,32 @@ def ensure_rasters(
         raise RuntimeError(f"raster render failed for {skip_count} sheet(s): {reasons}")
 
 
+def _load_partial_results(path: Path | None) -> list[dict]:
+    if path is None or not path.is_file():
+        return []
+    try:
+        body = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return []
+    items = body.get("items")
+    if not isinstance(items, list):
+        return []
+    return [item for item in items if isinstance(item, dict) and normalize_wbic(item.get("wbic"))]
+
+
+def _write_results(path: Path, items: list[dict], *, seed) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    cleaned = [{k: v for k, v in item.items() if k != "_sheet_rings"} for item in items]
+    path.write_text(
+        json.dumps(
+            {"items": cleaned, "gate": DEFAULT_IOU_THRESHOLD, "seed": seed},
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+
 def run_measure(
     fixture: dict,
     *,
@@ -424,6 +450,8 @@ def run_measure(
     work_dir: Path,
     hydro_path: Path,
     fetch_roads: bool = False,
+    out_path: Path | None = None,
+    resume: bool = False,
 ) -> dict:
     """Georeference every fixture lake and return ``{"items": [...]}``."""
     from fishy_pipeline.states.wi.constants import DEFAULT_IOU_THRESHOLD as gate
@@ -446,8 +474,16 @@ def run_measure(
     manifest_path = work_dir / "sample-9288-manifest.json"
     manifest_path.write_text(json.dumps({"entries": entries}, indent=2) + "\n", encoding="utf-8")
     tools = gdal_tools_available()
-    items: list[dict] = []
+
+    items: list[dict] = _load_partial_results(out_path) if resume else []
+    done = {normalize_wbic(item.get("wbic")) for item in items}
+    done.discard(None)
+    if resume and done:
+        print(f"resume: keeping {len(done)} measured lake(s)", flush=True)
+
     for entry in entries:
+        if entry["wbic"] in done:
+            continue
         started = time.time()
         try:
             item = _georeference_entry(
@@ -478,10 +514,14 @@ def run_measure(
             f"{item.get('reasons')} {time.time() - started:.0f}s",
             flush=True,
         )
+        if out_path is not None:
+            _write_results(out_path, items, seed=fixture.get("seed"))
 
     _fail_closed_multi_sheet(items, polygons, DEFAULT_IOU_THRESHOLD)
     for item in items:
         item.pop("_sheet_rings", None)
+    if out_path is not None:
+        _write_results(out_path, items, seed=fixture.get("seed"))
     return {"items": items, "gate": DEFAULT_IOU_THRESHOLD, "seed": fixture.get("seed")}
 
 
@@ -524,6 +564,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--fetch-roads",
         action="store_true",
         help="enable road-mask clear during georef (default off for offline-friendly runs)",
+    )
+    measure.add_argument(
+        "--resume",
+        action="store_true",
+        help="keep lakes already present in --out and measure only the rest",
     )
 
     scorecard = sub.add_parser("scorecard", help="Print the before/after scorecard")
@@ -604,9 +649,9 @@ def _cmd_measure(args: argparse.Namespace) -> None:
         work_dir=work_dir,
         hydro_path=hydro_path,
         fetch_roads=bool(args.fetch_roads),
+        out_path=out_path,
+        resume=bool(args.resume),
     )
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
     print(f"wrote {out_path}", flush=True)
 
     measured = measurements_from_results(results)
