@@ -215,13 +215,11 @@ def missing_measure_inputs(
         if not source.is_file():
             missing.append(str(source))
             continue
-        single = rasters / f"{map_key}.png"
-        if single.is_file():
-            continue
-        # Multi-page renders leave stem-pN.png; require at least page 0.
         page0 = rasters / f"{map_key}-p0.png"
-        if not page0.is_file():
-            missing.append(str(page0))
+        single = rasters / f"{map_key}.png"
+        if page0.is_file() or single.is_file():
+            continue
+        missing.append(str(page0))
     return missing
 
 
@@ -257,17 +255,14 @@ def build_manifest_entries(
 
 
 def _raster_pages_for_map(map_key: str, rasters: Path, source: Path) -> list[dict]:
-    single = rasters / f"{map_key}.png"
-    if single.is_file():
-        width, height = png_size(single)
-        return [
-            {
-                "path": str(single),
-                "page": 0,
-                "dpi": _dpi_for_page(source, 0, width, height),
-                "pixels": [width, height],
-            }
-        ]
+    """Build raster_pages from on-disk renders.
+
+    Prefer ``{map_key}-pN.png`` when those exist. ``render_map_with_pymupdf``
+    also writes ``{map_key}.png`` as a copy of the largest pixel page, and a
+    letter citation upsampled to the request DPI can win that copy even when
+    the bathymetry scan is the real sheet. Reading the per-page files keeps
+    every sheet so georef can drop citations by size and ink.
+    """
     pages: list[dict] = []
     index = 0
     while True:
@@ -284,14 +279,27 @@ def _raster_pages_for_map(map_key: str, rasters: Path, source: Path) -> list[dic
             }
         )
         index += 1
-    if len(pages) > 1:
-        largest = max(page["pixels"][0] * page["pixels"][1] for page in pages)
-        pages = [
-            page
-            for page in pages
-            if page["pixels"][0] * page["pixels"][1] >= 0.08 * largest
-        ]
-    return pages
+    if pages:
+        if len(pages) > 1:
+            largest = max(page["pixels"][0] * page["pixels"][1] for page in pages)
+            pages = [
+                page
+                for page in pages
+                if page["pixels"][0] * page["pixels"][1] >= 0.08 * largest
+            ]
+        return pages
+    single = rasters / f"{map_key}.png"
+    if not single.is_file():
+        return []
+    width, height = png_size(single)
+    return [
+        {
+            "path": str(single),
+            "page": 0,
+            "dpi": _dpi_for_page(source, 0, width, height),
+            "pixels": [width, height],
+        }
+    ]
 
 
 def _dpi_for_page(source: Path, index: int, width: int, height: int) -> float:

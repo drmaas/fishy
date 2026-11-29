@@ -15,6 +15,7 @@ from pathlib import Path
 from fishy_pipeline.states.wi.sample_bench import (
     DEFAULT_FIXTURE,
     SAMPLE_SEED,
+    _raster_pages_for_map,
     kept_wbics,
     load_fixture,
     map_key_for_wbic,
@@ -179,6 +180,33 @@ class SampleBenchHarnessTest(unittest.TestCase):
                 hydro_path=hydro,
             )
             self.assertEqual(missing, [])
+
+    def test_raster_pages_prefer_per_page_files_over_stem_copy(self):
+        # A letter page can win the stem.png copy on pixel count. The harness
+        # must still hand georef every per-page render.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            rasters = root / "rasters"
+            rasters.mkdir()
+            source = root / "lake.pdf"
+            source.write_bytes(b"%PDF")
+
+            def write_png(path: Path, width: int, height: int) -> None:
+                # IHDR width/height only; harness reads those 8 bytes.
+                path.write_bytes(
+                    b"\x89PNG\r\n\x1a\n"
+                    + b"\x00\x00\x00\rIHDR"
+                    + width.to_bytes(4, "big")
+                    + height.to_bytes(4, "big")
+                    + b"\x00" * 8
+                )
+
+            write_png(rasters / "0000001a-p0.png", 100, 80)
+            write_png(rasters / "0000001a-p1.png", 200, 200)
+            write_png(rasters / "0000001a.png", 200, 200)
+            pages = _raster_pages_for_map("0000001a", rasters, source)
+            self.assertEqual([page["page"] for page in pages], [0, 1])
+            self.assertTrue(all(Path(page["path"]).name.startswith("0000001a-p") for page in pages))
 
 
 if __name__ == "__main__":
