@@ -2646,7 +2646,7 @@
   },
   "summary": {
     "lakes": 40,
-    "pass_before": 25,
+    "pass_before": 26,
     "pass_after": 26,
     "pass_to_queue": [],
     "passing_score_decreased": []
@@ -2661,7 +2661,7 @@
         "warp_status": "ok"
       },
       "after": {
-        "gate_iou": 0.961436,
+        "gate_iou": 0.961516,
         "qa_status": "auto",
         "reasons": [],
         "warp_status": "ok"
@@ -2676,7 +2676,7 @@
         "warp_status": "ok"
       },
       "after": {
-        "gate_iou": 0.909381,
+        "gate_iou": 0.909517,
         "qa_status": "auto",
         "reasons": [],
         "warp_status": "ok"
@@ -2735,7 +2735,7 @@
         "warp_status": "ok"
       },
       "after": {
-        "gate_iou": 0.901996,
+        "gate_iou": 0.902063,
         "qa_status": "auto",
         "reasons": [],
         "warp_status": "ok"
@@ -2769,7 +2769,7 @@
         "warp_status": "ok"
       },
       "after": {
-        "gate_iou": 0.925525,
+        "gate_iou": 0.92559,
         "qa_status": "auto",
         "reasons": [],
         "warp_status": "ok"
@@ -2784,7 +2784,7 @@
         "warp_status": "ok"
       },
       "after": {
-        "gate_iou": 0.770413,
+        "gate_iou": 0.771727,
         "qa_status": "auto",
         "reasons": [],
         "warp_status": "ok"
@@ -2856,7 +2856,7 @@
         "warp_status": "ok"
       },
       "after": {
-        "gate_iou": 0.825552,
+        "gate_iou": 0.825731,
         "qa_status": "auto",
         "reasons": [],
         "warp_status": "ok"
@@ -2871,7 +2871,7 @@
         "warp_status": "ok"
       },
       "after": {
-        "gate_iou": 0.899715,
+        "gate_iou": 0.899758,
         "qa_status": "auto",
         "reasons": [],
         "warp_status": "ok"
@@ -2890,7 +2890,7 @@
         "warp_status": "ok"
       },
       "after": {
-        "gate_iou": 0.105852,
+        "gate_iou": 0.10241,
         "qa_status": "needs_review",
         "reasons": [
           "flowage",
@@ -2948,15 +2948,13 @@
     {
       "wbic": "0146400",
       "before": {
-        "gate_iou": null,
-        "qa_status": "needs_review",
-        "reasons": [
-          "shoreline_not_found"
-        ],
-        "warp_status": "not_run"
+        "gate_iou": 0.884054,
+        "qa_status": "auto",
+        "reasons": [],
+        "warp_status": "ok"
       },
       "after": {
-        "gate_iou": 0.884054,
+        "gate_iou": 0.884121,
         "qa_status": "auto",
         "reasons": [],
         "warp_status": "ok"
@@ -3007,7 +3005,7 @@
         "warp_status": "ok"
       },
       "after": {
-        "gate_iou": 0.805949,
+        "gate_iou": 0.806065,
         "qa_status": "auto",
         "reasons": [],
         "warp_status": "ok"
@@ -3160,7 +3158,7 @@
         "warp_status": "ok"
       },
       "after": {
-        "gate_iou": 0.85971,
+        "gate_iou": 0.860413,
         "qa_status": "auto",
         "reasons": [],
         "warp_status": "ok"
@@ -3178,7 +3176,7 @@
         "warp_status": "ok"
       },
       "after": {
-        "gate_iou": 0.508721,
+        "gate_iou": 0.50904,
         "qa_status": "needs_review",
         "reasons": [
           "flowage",
@@ -3211,7 +3209,7 @@
         "warp_status": "ok"
       },
       "after": {
-        "gate_iou": 0.950073,
+        "gate_iou": 0.950435,
         "qa_status": "auto",
         "reasons": [],
         "warp_status": "ok"
@@ -3244,7 +3242,7 @@
         "warp_status": "ok"
       },
       "after": {
-        "gate_iou": 0.446197,
+        "gate_iou": 0.446397,
         "qa_status": "needs_review",
         "reasons": [
           "flowage",
@@ -3262,7 +3260,7 @@
         "warp_status": "ok"
       },
       "after": {
-        "gate_iou": 0.904849,
+        "gate_iou": 0.904918,
         "qa_status": "auto",
         "reasons": [],
         "warp_status": "ok"
@@ -3277,7 +3275,7 @@
         "warp_status": "ok"
       },
       "after": {
-        "gate_iou": 0.865205,
+        "gate_iou": 0.865309,
         "qa_status": "auto",
         "reasons": [],
         "warp_status": "ok"
