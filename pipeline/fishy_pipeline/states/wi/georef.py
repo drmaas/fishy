@@ -4,7 +4,10 @@ Georeference Wisconsin bathymetry rasters onto 24K Hydro shorelines.
 
 Each manifest row is one ``(wbic, map_key)`` pair. ``map_key`` names the scanned
 document and may be shared by many lakes (Chain O' Lakes is one PDF and many
-WBICs). The fit for a pair uses that WBIC's own shoreline. Rows ingest skipped
+WBICs). The fit for a pair uses that WBIC's own shoreline. A separate basin
+that covers only a small fraction of the sheet is scored when its interior is
+contoured ink and it is not nested in a larger figure. It is the shore only
+when it outscores every larger ring and no larger ring already clears the gate. Rows ingest skipped
 (shapefile, unknown, and any other ``skip_reason``) stay skipped.
 
 Registration sweeps continuous rotation, then affine point registration, then a
@@ -846,6 +849,13 @@ _SMALL_RING_AREA = 0.12
 # win on a small gain in the minimum.
 _CARTO_MIN_GAIN = 0.05
 _CARTO_RING_OVERLAP = 0.50
+# A quad can draw the lake in a corner. The 3% area floor and the 18% span
+# floor still drop symbols. A separate basin under those floors is kept when
+# its interior is contoured ink and it is not nested in a larger figure.
+# Nested rings are inner contours. The basin does not replace a shore that
+# already clears the gate.
+COMPACT_BASIN_MIN_AREA = 0.008
+COMPACT_BASIN_MIN_INK = 0.08
 
 
 def _score_sheet_pages(
@@ -861,7 +871,7 @@ def _score_sheet_pages(
     road_lines = roads or []
     for page_raster in page_rasters:
         image = read_png(page_raster)
-        candidates, error = _collect_page_candidates(
+        candidates, error = _assemble_page_candidates(
             image,
             page_raster,
             hydro_ring,
@@ -869,16 +879,6 @@ def _score_sheet_pages(
         )
         if error is not None:
             page_error = error
-        candidates.extend(
-            _spur_cleaned_candidates(
-                candidates,
-                image=image,
-                hydro_ring=hydro_ring,
-                gcp_count=gcp_count,
-                page=page_raster,
-            )
-        )
-        candidates = _drop_margin_enclosures(candidates)
         picked = _pick_page_basins(candidates, hydro_ring)
         if road_lines and picked:
             picked = _apply_vector_road_mask(
@@ -912,11 +912,12 @@ def _collect_page_candidates(
     """Score every figure. A lone blank oval stays; it does not beat an inked basin."""
     figures = extract_shoreline_figures(image, mask)
     page_error: str | None = None
+    nested = _nested_figure_mask(figures)
 
     def consider(keep_margin: bool) -> list[dict]:
         nonlocal page_error
         found: list[dict] = []
-        for figure in figures:
+        for index, figure in enumerate(figures):
             try:
                 row = _score_ring(
                     image,
@@ -926,6 +927,7 @@ def _collect_page_candidates(
                     gcp_count=gcp_count,
                     page=page,
                     _keep_margin=keep_margin,
+                    _allow_compact=not nested[index],
                 )
             except Exception as error:
                 page_error = str(error)[:500]
@@ -938,6 +940,79 @@ def _collect_page_candidates(
     if not candidates:
         candidates = consider(True)
     return candidates, page_error
+
+
+def _assemble_page_candidates(
+    image,
+    page: Path,
+    hydro_ring: list[tuple[float, float]],
+    gcp_count: int,
+    mask: bytearray | None = None,
+) -> tuple[list[dict], str | None]:
+    """Score figures, drop symbols, and keep a corner basin only when it wins."""
+    candidates, error = _collect_page_candidates(
+        image,
+        page,
+        hydro_ring,
+        gcp_count,
+        mask,
+    )
+    candidates.extend(
+        _spur_cleaned_candidates(
+            candidates,
+            image=image,
+            hydro_ring=hydro_ring,
+            gcp_count=gcp_count,
+            page=page,
+        )
+    )
+    candidates = _limit_compact_basins(candidates, hydro_ring)
+    return _drop_margin_enclosures(candidates), error
+
+
+def _ring_centroid(ring: list[tuple[float, float]]) -> tuple[float, float]:
+    count = len(ring)
+    return (
+        sum(point[0] for point in ring) / count,
+        sum(point[1] for point in ring) / count,
+    )
+
+
+def _point_in_ring(x: float, y: float, ring: list[tuple[float, float]]) -> bool:
+    """Even-odd test. A point on an edge counts as inside."""
+    inside = False
+    previous = len(ring) - 1
+    for index, (xi, yi) in enumerate(ring):
+        xj, yj = ring[previous]
+        if (yi > y) != (yj > y) and yj != yi:
+            cross = (xj - xi) * (y - yi) / (yj - yi) + xi
+            if x < cross:
+                inside = not inside
+        previous = index
+    return inside
+
+
+def _nested_figure_mask(figures) -> list[bool]:
+    """True when a figure's center sits inside a substantially larger figure.
+
+    An inner contour is nested. A second lake on the same quad is not.
+    """
+    rings = [list(figure.ring) for figure in figures]
+    areas = [abs(_polygon_area(ring)) for ring in rings]
+    nested = [False] * len(rings)
+    for index, ring in enumerate(rings):
+        if len(ring) < 3:
+            continue
+        cx, cy = _ring_centroid(ring)
+        for other_index, other in enumerate(rings):
+            if other_index == index or len(other) < 3:
+                continue
+            if areas[other_index] < areas[index] * 1.5:
+                continue
+            if _point_in_ring(cx, cy, other):
+                nested[index] = True
+                break
+    return nested
 
 
 def _stitch_gate(
@@ -1039,23 +1114,14 @@ def _apply_vector_road_mask(
         return picked
     outline_hit = _ring_pixels_cleared(before, mask, image.width, image.height, anchor.get("ring") or [])
     cleared_seal = cleared_hits_basin_seal(before, mask, image.width, image.height)
-    candidates, _error = _collect_page_candidates(
+    candidates, _error = _assemble_page_candidates(
         image,
         page,
         hydro_ring,
         gcp_count,
         mask,
     )
-    candidates.extend(
-        _spur_cleaned_candidates(
-            candidates,
-            image=image,
-            hydro_ring=hydro_ring,
-            gcp_count=gcp_count,
-            page=page,
-        )
-    )
-    candidates = _drop_margin_enclosures(candidates)
+    candidates = _preserve_basin_class(picked, candidates)
     new_picked = _pick_page_basins(candidates, hydro_ring)
     new_iou = max((float(row["registration"].iou) for row in new_picked), default=None)
     accept = (
@@ -1114,23 +1180,14 @@ def _apply_cartographic_mask(
             row["cartographic_mask_accepted"] = False
             row["cartographic_basin_opened"] = opened
         return picked
-    candidates, _error = _collect_page_candidates(
+    candidates, _error = _assemble_page_candidates(
         image,
         page,
         hydro_ring,
         gcp_count,
         mask,
     )
-    candidates.extend(
-        _spur_cleaned_candidates(
-            candidates,
-            image=image,
-            hydro_ring=hydro_ring,
-            gcp_count=gcp_count,
-            page=page,
-        )
-    )
-    candidates = _drop_margin_enclosures(candidates)
+    candidates = _preserve_basin_class(picked, candidates)
     new_picked = _pick_page_basins(candidates, hydro_ring)
     new_iou = _carto_published_score(new_picked, hydro_ring)
     accept = _cartographic_replacement_accepted(picked, new_picked, hydro_ring)
@@ -1360,6 +1417,7 @@ def _score_ring(
     page: Path,
     _allow_spur_cleanup: bool = True,
     _keep_margin: bool = False,
+    _allow_compact: bool = False,
 ) -> dict | None:
     """One figure that is allowed to compete, or None when it is not a shore."""
     if len(ring) < 12:
@@ -1367,20 +1425,33 @@ def _score_ring(
     flags = list(on_frame) if on_frame is not None else [False] * len(ring)
     if len(flags) != len(ring):
         flags = [False] * len(ring)
-    if _span_fraction(ring, image.width, image.height) < max(MIN_FIGURE_SPAN, 0.18):
-        return None
+    span = _span_fraction(ring, image.width, image.height)
     cut_fraction = _flag_fraction(flags)
     if _false_shore_ring(ring, image.width, image.height, cut_fraction):
         return None
     area = abs(_polygon_area(ring))
     image_area = float(image.width * image.height)
-    if area < 0.03 * image_area or area > 0.72 * image_area:
+    area_fraction = area / image_area if image_area else 0.0
+    if area_fraction > 0.72:
         return None
     ink = interior_ink_fraction(image, ring)
     straight = _ring_straightness(ring)
-    area_fraction = area / image_area if image_area else 0.0
     if _legend_box(ring, ink, straight, area_fraction=area_fraction):
         return None
+    # Symbols and letters sit under 3% of the page or 18% of the long side.
+    # A separate contoured basin in the corner of a quad is still the shore.
+    undersized = span < max(MIN_FIGURE_SPAN, 0.18) or area_fraction < 0.03
+    compact = False
+    if undersized:
+        if not (
+            _allow_compact
+            and span >= MIN_FIGURE_SPAN
+            and area_fraction >= COMPACT_BASIN_MIN_AREA
+            and ink >= COMPACT_BASIN_MIN_INK
+            and _ring_boxiness(ring) < _LEGEND_MIN_BOXINESS
+        ):
+            return None
+        compact = True
     # A high overlap used to waive this for every ring. A blank section cell
     # then beat the contoured basin. Small rings keep the ink rejection.
     # ``_keep_margin`` is only for a page whose sole figure is that outline.
@@ -1421,6 +1492,7 @@ def _score_ring(
                     gcp_count=gcp_count,
                     page=page,
                     _allow_spur_cleanup=False,
+                    _allow_compact=_allow_compact,
                 )
             except Exception:
                 continue
@@ -1441,6 +1513,7 @@ def _score_ring(
         "cut_fraction": cut_fraction,
         "ink": ink,
         "image": image,
+        "compact": compact,
     }
 
 
@@ -1472,6 +1545,7 @@ def _spur_cleaned_candidates(
                     hydro_ring=hydro_ring,
                     gcp_count=gcp_count,
                     page=page,
+                    _allow_compact=bool(seed.get("compact")),
                 )
             except Exception:
                 continue
@@ -1494,6 +1568,43 @@ def _publish_gate(row: dict, hydro_ring: list[tuple[float, float]]) -> float:
         cached = polygon_iou(mapped, list(hydro_ring))
         row["_full_iou"] = cached
     return min(iou, float(cached))
+
+
+def _limit_compact_basins(
+    candidates: list[dict],
+    hydro_ring: list[tuple[float, float]],
+) -> list[dict]:
+    """Keep a corner basin only when it is the shore this page will publish.
+
+    A shore that already clears the gate stays, and the corner basin is not
+    added beside it. Below the gate the basin is kept only when its published
+    score is strictly higher. The weaker rings are dropped so they cannot
+    pull that score back down.
+    """
+    if not any(row.get("compact") for row in candidates):
+        return candidates
+    normal = [row for row in candidates if not row.get("compact")]
+    compact = [row for row in candidates if row.get("compact")]
+    if not normal:
+        return candidates
+    best_normal = max(_publish_gate(row, hydro_ring) for row in normal)
+    if best_normal >= DEFAULT_IOU_THRESHOLD:
+        return normal
+    better = [row for row in compact if _publish_gate(row, hydro_ring) > best_normal]
+    if not better:
+        return normal
+    return better
+
+
+def _preserve_basin_class(picked: list[dict], candidates: list[dict]) -> list[dict]:
+    """A cleanup pass does not introduce a corner basin the first trace rejected.
+
+    Road and grid clearing re-score the page. When the published shore is a
+    full-size ring, a newly eligible corner basin stays out of that pass.
+    """
+    if any(row.get("compact") for row in picked):
+        return candidates
+    return [row for row in candidates if not row.get("compact")]
 
 
 def _anchor_ink_area(row: dict) -> tuple[float, float]:

@@ -2647,7 +2647,7 @@
   "summary": {
     "lakes": 40,
     "pass_before": 25,
-    "pass_after": 25,
+    "pass_after": 26,
     "pass_to_queue": [],
     "passing_score_decreased": []
   },
@@ -2797,10 +2797,9 @@
         "qa_status": "needs_review",
         "reasons": [
           "iou_below_threshold",
-          "multi_sheet",
-          "warp_failed"
+          "multi_sheet"
         ],
-        "warp_status": "failed"
+        "warp_status": "ok"
       },
       "after": {
         "gate_iou": 0.0,
@@ -2881,7 +2880,7 @@
     {
       "wbic": "2290500",
       "before": {
-        "gate_iou": 0.096916,
+        "gate_iou": 0.105852,
         "qa_status": "needs_review",
         "reasons": [
           "flowage",
@@ -2957,12 +2956,10 @@
         "warp_status": "not_run"
       },
       "after": {
-        "gate_iou": null,
-        "qa_status": "needs_review",
-        "reasons": [
-          "shoreline_not_found"
-        ],
-        "warp_status": "not_run"
+        "gate_iou": 0.884054,
+        "qa_status": "auto",
+        "reasons": [],
+        "warp_status": "ok"
       }
     },
     {
@@ -3157,7 +3154,7 @@
     {
       "wbic": "1538600",
       "before": {
-        "gate_iou": 0.777508,
+        "gate_iou": 0.85971,
         "qa_status": "auto",
         "reasons": [],
         "warp_status": "ok"
