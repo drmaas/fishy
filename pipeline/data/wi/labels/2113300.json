@@ -1,0 +1,90 @@
+{
+  "version": 1,
+  "wbic": "2113300",
+  "map_key": "2113300a",
+  "page": "2113300a-p0.png",
+  "unit": "ft",
+  "read": "manual",
+  "source": "https://apps.dnr.wi.gov/doclink/lakes_maps/2113300a.pdf",
+  "review_minutes": 8,
+  "labels": [],
+  "sheets": [
+    {
+      "page": "2113300a-p0.png",
+      "role": "bathymetry",
+      "covers": "part",
+      "neatline": true,
+      "shore_closed": false,
+      "runs_off_page": true,
+      "read": "manual",
+      "source": "https://apps.dnr.wi.gov/doclink/lakes_maps/2113300a.pdf",
+      "note": "Sheet 1 of 2. A long east-west partial. The shore runs off the right edge toward sheet 2. Other named ponds on the sheet are not this waterbody. North arrow points up. Mapped September 1967."
+    },
+    {
+      "page": "2113300a-p1.png",
+      "role": "bathymetry",
+      "covers": "part",
+      "neatline": true,
+      "shore_closed": false,
+      "runs_off_page": true,
+      "read": "manual",
+      "source": "https://apps.dnr.wi.gov/doclink/lakes_maps/2113300a.pdf",
+      "note": "Sheet 2 of 2. Continues the same lake. The shore runs off the left edge toward sheet 1. Other named lakes on the sheet are not this waterbody."
+    },
+    {
+      "page": "2113300a-p2.png",
+      "role": "citation",
+      "covers": "whole",
+      "neatline": false,
+      "shore_closed": false,
+      "runs_off_page": false,
+      "read": "manual",
+      "source": "https://apps.dnr.wi.gov/doclink/lakes_maps/2113300a.pdf",
+      "note": "Letter citation page."
+    }
+  ],
+  "depths_read": [
+    {
+      "value": 5,
+      "unit": "ft",
+      "where": "contour label on sheet 1",
+      "read": "manual",
+      "source": "https://apps.dnr.wi.gov/doclink/lakes_maps/2113300a.pdf"
+    },
+    {
+      "value": 10,
+      "unit": "ft",
+      "where": "contour label on sheet 1",
+      "read": "manual",
+      "source": "https://apps.dnr.wi.gov/doclink/lakes_maps/2113300a.pdf"
+    },
+    {
+      "value": 15,
+      "unit": "ft",
+      "where": "contour label on sheet 1",
+      "read": "manual",
+      "source": "https://apps.dnr.wi.gov/doclink/lakes_maps/2113300a.pdf"
+    },
+    {
+      "value": 20,
+      "unit": "ft",
+      "where": "contour label on sheet 1",
+      "read": "manual",
+      "source": "https://apps.dnr.wi.gov/doclink/lakes_maps/2113300a.pdf"
+    },
+    {
+      "value": 25,
+      "unit": "ft",
+      "where": "contour label on sheet 1",
+      "read": "manual",
+      "source": "https://apps.dnr.wi.gov/doclink/lakes_maps/2113300a.pdf"
+    },
+    {
+      "value": 28,
+      "unit": "ft",
+      "where": "legend maximum depth, printed on both sheets",
+      "read": "manual",
+      "source": "https://apps.dnr.wi.gov/doclink/lakes_maps/2113300a.pdf"
+    }
+  ]
+}

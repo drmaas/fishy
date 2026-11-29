@@ -71,10 +71,12 @@ PYTHONPATH=pipeline .venv/bin/python -m fishy_pipeline --state wi georef \
   --hydro pipeline/work/wi/pilot-hydro.geojson
 ```
 
-When a committed GCP file exists, georef uses it instead of the automatic shoreline fit (`warp_source: reviewed` in `georef/results.json`).
+When a committed GCP file exists, georef reruns the automatic ring only if that sheet's gate is within 0.10 under `DEFAULT_IOU_THRESHOLD` and the control points belong to that page. The reviewed affine is kept when its measured overlap is strictly higher and its axes stay within 1.40. A sheet that already clears the gate is not replaced. `warp_source` is `reviewed` only when that affine is the one that was applied.
 
 ## Depth labels
 
 Contour depths use committed label lists under `pipeline/data/wi/labels/<wbic>.json` (sheet pixel, value, unit, confidence). EasyOCR is optional (`--ocr-fallback` on contours only).
+
+A manual read of a scan can add `read`, `source`, `sheets`, and `depths_read` to that file. `sheets` records which page is bathymetry, a citation, or a photograph, whether the sheet shows the whole lake or a part, and an optional `shore_window` as fractions of the page. Georef uses those notes for every lake the same way: a non-bathymetry page is not a missed sheet, a window is traced only when its score is higher, and two or more pages marked `covers: part` stay in the minimum instead of being dropped and scored as a missed page. The publish gate stays the minimum per-sheet score. `combined_iou` does not clear it.
 
 A lake is publishable only when georef is `auto` with no blocking queue reasons, IoU ≥ `DEFAULT_IOU_THRESHOLD`, and traced depths match the recorded label set. Everything else stays `needs_review`.

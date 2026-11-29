@@ -2976,6 +2976,151 @@ class CompactBasinTest(unittest.TestCase):
         )
 
 
+class ManualSheetReviewTest(unittest.TestCase):
+    def test_blank_outside_window_keeps_the_interior(self):
+        image = RasterImage(4, 4, bytes([10, 20, 30]) * 16)
+        masked = georef._blank_outside_window(image, (0.25, 0.25, 0.75, 0.75))
+        self.assertEqual(masked.width, 4)
+        self.assertEqual(masked.rgb[0:3], b"\xff\xff\xff")
+        interior = (1 * 4 + 1) * 3
+        self.assertEqual(masked.rgb[interior : interior + 3], b"\x0a\x14\x1e")
+
+    def test_non_bathymetry_page_is_not_kept_as_a_sheet(self):
+        notes = [{"page": "note.png", "role": "citation", "read": "manual"}]
+        pages = georef._drop_non_bathymetry_pages([Path("map.png"), Path("note.png")], notes)
+        self.assertEqual([page.name for page in pages], ["map.png"])
+
+    def test_dropping_every_page_keeps_the_document(self):
+        notes = [{"page": "only.png", "role": "photograph", "read": "manual"}]
+        pages = georef._drop_non_bathymetry_pages([Path("only.png")], notes)
+        self.assertEqual([page.name for page in pages], ["only.png"])
+
+    def test_reviewed_partial_sheets_keep_the_real_minimum(self):
+        ring = [(0.0, 0.0), (100.0, 0.0), (100.0, 80.0), (0.0, 80.0)]
+        low = _sheet(0.62, 0.0, "a.png", ring)
+        lower = _sheet(0.55, 0.0, "b.png", ring)
+        pages = [Path("a.png"), Path("b.png")]
+        _kept, missed = georef._select_lake_sheets([low, lower], pages)
+        self.assertEqual(len(missed), 1)
+        kept, missed = georef._select_lake_sheets(
+            [low, lower],
+            pages,
+            reviewed_partial={Path("a.png"), Path("b.png")},
+        )
+        self.assertEqual(missed, [])
+        self.assertEqual({sheet["page"].name for sheet in kept}, {"a.png", "b.png"})
+        for sheet in kept:
+            sheet["gate_iou"] = sheet["registration"].iou
+        iou, queue = georef._stitch_gate(kept, ring, missed, DEFAULT_IOU_THRESHOLD)
+        self.assertAlmostEqual(iou, 0.55)
+        self.assertFalse(queue)
+        self.assertLess(iou, DEFAULT_IOU_THRESHOLD)
+
+    def test_unscored_reviewed_part_is_still_missed(self):
+        ring = [(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)]
+        only = _sheet(0.62, 0.0, "a.png", ring)
+        pages = [Path("a.png"), Path("b.png")]
+        kept, missed = georef._select_lake_sheets([only], pages, reviewed_partial=set(pages))
+        self.assertEqual([page.name for page in missed], ["b.png"])
+        only["gate_iou"] = only["registration"].iou
+        iou, queue = georef._stitch_gate(kept, ring, missed, DEFAULT_IOU_THRESHOLD)
+        self.assertEqual(iou, 0.0)
+        self.assertTrue(queue)
+
+    def test_one_marked_part_does_not_change_selection(self):
+        notes = [
+            {
+                "page": "a.png",
+                "role": "bathymetry",
+                "covers": "part",
+                "read": "manual",
+            }
+        ]
+        self.assertEqual(
+            georef._reviewed_partial_pages(notes, [Path("a.png"), Path("b.png")]),
+            set(),
+        )
+
+    def test_window_trace_does_not_replace_a_higher_score(self):
+        ring = [(0.0, 0.0), (100.0, 0.0), (100.0, 80.0), (0.0, 80.0)]
+        low = _sheet(0.40, 0.0, "a.png", ring)
+        high = _sheet(0.80, 0.0, "a.png", ring)
+        self.assertFalse(georef._window_trace_wins([high], [low], ring))
+        self.assertTrue(georef._window_trace_wins([low], [high], ring))
+        self.assertFalse(georef._window_trace_wins([high], [], ring))
+        self.assertTrue(georef._window_trace_wins([], [high], ring))
+
+    def _identity_gcps(self) -> dict:
+        return {
+            "page": "lake.png",
+            "method": "affine",
+            "read": "manual",
+            "gcps": [
+                {"pixel": 0, "line": 0, "easting": 0, "northing": 0},
+                {"pixel": 100, "line": 0, "easting": 100, "northing": 0},
+                {"pixel": 100, "line": 80, "easting": 100, "northing": 80},
+                {"pixel": 0, "line": 80, "easting": 0, "northing": 80},
+            ],
+        }
+
+    def test_near_gate_gcps_adopt_a_higher_affine(self):
+        ring = [(0.0, 0.0), (100.0, 0.0), (100.0, 80.0), (0.0, 80.0)]
+        sheet = _sheet(0.72, 0.0, "lake.png", ring)
+        sheet["gate_iou"] = 0.72
+        adopted = georef._apply_near_gate_gcps([sheet], ring, self._identity_gcps(), DEFAULT_IOU_THRESHOLD)
+        self.assertTrue(adopted)
+        self.assertGreaterEqual(sheet["gate_iou"], DEFAULT_IOU_THRESHOLD)
+        self.assertLessEqual(anisotropy(sheet["registration"].affine), MAX_ANISOTROPY)
+        self.assertEqual(sheet["registration"].method, "affine")
+
+    def test_near_gate_gcps_do_not_lower_the_score(self):
+        ring = [(0.0, 0.0), (100.0, 0.0), (100.0, 80.0), (0.0, 80.0)]
+        sheet = _sheet(0.72, 0.0, "lake.png", ring)
+        sheet["gate_iou"] = 0.72
+        reviewed = {
+            "page": "lake.png",
+            "gcps": [
+                {"pixel": 0, "line": 0, "easting": 500, "northing": 500},
+                {"pixel": 100, "line": 0, "easting": 600, "northing": 500},
+                {"pixel": 100, "line": 80, "easting": 600, "northing": 580},
+                {"pixel": 0, "line": 80, "easting": 500, "northing": 580},
+            ],
+        }
+        adopted = georef._apply_near_gate_gcps([sheet], ring, reviewed, DEFAULT_IOU_THRESHOLD)
+        self.assertFalse(adopted)
+        self.assertAlmostEqual(sheet["gate_iou"], 0.72)
+
+    def test_near_gate_gcps_reject_a_stretched_fit(self):
+        ring = [(0.0, 0.0), (200.0, 0.0), (200.0, 80.0), (0.0, 80.0)]
+        hydro = [(0.0, 0.0), (100.0, 0.0), (100.0, 80.0), (0.0, 80.0)]
+        sheet = _sheet(0.72, 0.0, "lake.png", ring)
+        sheet["gate_iou"] = 0.72
+        reviewed = {
+            "page": "lake.png",
+            "gcps": [
+                {"pixel": 0, "line": 0, "easting": 0, "northing": 0},
+                {"pixel": 200, "line": 0, "easting": 100, "northing": 0},
+                {"pixel": 200, "line": 80, "easting": 100, "northing": 80},
+                {"pixel": 0, "line": 80, "easting": 0, "northing": 80},
+            ],
+        }
+        adopted = georef._apply_near_gate_gcps([sheet], hydro, reviewed, DEFAULT_IOU_THRESHOLD)
+        self.assertFalse(adopted)
+        self.assertAlmostEqual(sheet["registration"].iou, 0.72)
+
+    def test_passing_sheet_and_far_miss_are_not_replaced(self):
+        ring = [(0.0, 0.0), (100.0, 0.0), (100.0, 80.0), (0.0, 80.0)]
+        passing = _sheet(0.90, 0.0, "lake.png", ring)
+        passing["gate_iou"] = 0.90
+        far = _sheet(0.50, 0.0, "lake.png", ring)
+        far["gate_iou"] = 0.50
+        reviewed = self._identity_gcps()
+        self.assertFalse(georef._apply_near_gate_gcps([passing], ring, reviewed, DEFAULT_IOU_THRESHOLD))
+        self.assertAlmostEqual(passing["gate_iou"], 0.90)
+        self.assertFalse(georef._apply_near_gate_gcps([far], ring, reviewed, DEFAULT_IOU_THRESHOLD))
+        self.assertAlmostEqual(far["gate_iou"], 0.50)
+
+
 class Sample9288FixtureTest(unittest.TestCase):
     """The 40-lake no-regression claim is only reproducible while this file agrees with itself.
 

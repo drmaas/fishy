@@ -1,0 +1,64 @@
+{
+  "version": 1,
+  "wbic": "0146400",
+  "map_key": "0146400a",
+  "page": "0146400a-p0.png",
+  "unit": "ft",
+  "read": "manual",
+  "source": "https://apps.dnr.wi.gov/doclink/lakes_maps/0146400a.pdf",
+  "review_minutes": 12,
+  "labels": [],
+  "sheets": [
+    {
+      "page": "0146400a-p0.png",
+      "role": "bathymetry",
+      "covers": "part",
+      "neatline": true,
+      "shore_closed": true,
+      "runs_off_page": false,
+      "read": "manual",
+      "source": "https://apps.dnr.wi.gov/doclink/lakes_maps/0146400a.pdf",
+      "shore_window": [
+        0.46,
+        0.1,
+        0.9,
+        0.56
+      ],
+      "note": "One sheet draws two basins joined by a channel. This waterbody is the east basin. A road and section lines cross the sheet. North arrow is on the left and points up. The west basin is a different waterbody."
+    },
+    {
+      "page": "0146400a-p1.png",
+      "role": "citation",
+      "covers": "whole",
+      "neatline": false,
+      "shore_closed": false,
+      "runs_off_page": false,
+      "read": "manual",
+      "source": "https://apps.dnr.wi.gov/doclink/lakes_maps/0146400a.pdf",
+      "note": "Letter citation page. May 1966."
+    }
+  ],
+  "depths_read": [
+    {
+      "value": 5,
+      "unit": "ft",
+      "where": "contour label on the east basin",
+      "read": "manual",
+      "source": "https://apps.dnr.wi.gov/doclink/lakes_maps/0146400a.pdf"
+    },
+    {
+      "value": 10,
+      "unit": "ft",
+      "where": "legend maximum depth of the east basin",
+      "read": "manual",
+      "source": "https://apps.dnr.wi.gov/doclink/lakes_maps/0146400a.pdf"
+    },
+    {
+      "value": 46,
+      "unit": "ft",
+      "where": "legend maximum depth of the west basin, a different waterbody on the same sheet",
+      "read": "manual",
+      "source": "https://apps.dnr.wi.gov/doclink/lakes_maps/0146400a.pdf"
+    }
+  ]
+}

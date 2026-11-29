@@ -2694,7 +2694,7 @@
         "warp_status": "ok"
       },
       "after": {
-        "gate_iou": 0.0,
+        "gate_iou": 0.570279,
         "qa_status": "needs_review",
         "reasons": [
           "iou_below_threshold",
@@ -2752,7 +2752,7 @@
         "warp_status": "ok"
       },
       "after": {
-        "gate_iou": 0.462462,
+        "gate_iou": 0.463069,
         "qa_status": "needs_review",
         "reasons": [
           "iou_below_threshold"
@@ -2802,7 +2802,7 @@
         "warp_status": "ok"
       },
       "after": {
-        "gate_iou": 0.0,
+        "gate_iou": 0.472729,
         "qa_status": "needs_review",
         "reasons": [
           "iou_below_threshold",
@@ -2838,7 +2838,7 @@
         "warp_status": "ok"
       },
       "after": {
-        "gate_iou": 0.0,
+        "gate_iou": 0.480904,
         "qa_status": "needs_review",
         "reasons": [
           "iou_below_threshold",
@@ -3069,7 +3069,7 @@
         "warp_status": "ok"
       },
       "after": {
-        "gate_iou": 0.715888,
+        "gate_iou": 0.725515,
         "qa_status": "needs_review",
         "reasons": [
           "iou_below_threshold"
@@ -3088,7 +3088,7 @@
         "warp_status": "ok"
       },
       "after": {
-        "gate_iou": 0.411346,
+        "gate_iou": 0.411415,
         "qa_status": "needs_review",
         "reasons": [
           "iou_below_threshold"
@@ -3108,7 +3108,7 @@
         "warp_status": "ok"
       },
       "after": {
-        "gate_iou": 0.0,
+        "gate_iou": 0.68399,
         "qa_status": "needs_review",
         "reasons": [
           "iou_below_threshold",
@@ -3143,7 +3143,7 @@
         "warp_status": "ok"
       },
       "after": {
-        "gate_iou": 0.380405,
+        "gate_iou": 0.381039,
         "qa_status": "needs_review",
         "reasons": [
           "iou_below_threshold"
@@ -3324,7 +3324,7 @@
         "warp_status": "ok"
       },
       "after": {
-        "gate_iou": 0.597319,
+        "gate_iou": 0.601159,
         "qa_status": "needs_review",
         "reasons": [
           "iou_below_threshold"
