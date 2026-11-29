@@ -2995,6 +2995,28 @@ class ManualSheetReviewTest(unittest.TestCase):
         pages = georef._drop_non_bathymetry_pages([Path("only.png")], notes)
         self.assertEqual([page.name for page in pages], ["only.png"])
 
+    def test_mislabeled_shore_page_stays_in_the_minimum(self):
+        # Role citation/photograph/other must not drop a page that still holds
+        # a lake figure. That page stays so it cannot leave the minimum.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            width, height = 360, 280
+            rgb = bytearray([255]) * (width * height * 3)
+            _ink_polyline(rgb, width, _oval_ring(width, height), close=True)
+            shore = root / "shore.png"
+            write_png(shore, RasterImage(width=width, height=height, rgb=bytes(rgb)))
+            blank = root / "blank.png"
+            write_png(blank, RasterImage(80, 100, bytes([250]) * (80 * 100 * 3)))
+            self.assertFalse(georef._is_citation_raster(shore))
+            self.assertTrue(georef._page_holds_lake_figure(shore))
+            self.assertFalse(georef._page_holds_lake_figure(blank))
+            notes = [
+                {"page": "shore.png", "role": "citation", "read": "manual"},
+                {"page": "blank.png", "role": "photograph", "read": "manual"},
+            ]
+            pages = georef._drop_non_bathymetry_pages([shore, blank], notes)
+            self.assertEqual([page.name for page in pages], ["shore.png"])
+
     def test_reviewed_partial_sheets_keep_the_real_minimum(self):
         ring = [(0.0, 0.0), (100.0, 0.0), (100.0, 80.0), (0.0, 80.0)]
         low = _sheet(0.62, 0.0, "a.png", ring)
@@ -3015,6 +3037,34 @@ class ManualSheetReviewTest(unittest.TestCase):
         self.assertAlmostEqual(iou, 0.55)
         self.assertFalse(queue)
         self.assertLess(iou, DEFAULT_IOU_THRESHOLD)
+
+    def test_reviewed_partial_keeps_every_ring_on_one_page(self):
+        # Two basins on one covers:part page must both stay in the minimum,
+        # matching the cut-sheet path. Collapsing to one ring per page would
+        # drop the weaker basin and lift the gate.
+        body = [(0.0, 0.0), (100.0, 0.0), (100.0, 50.0), (0.0, 50.0)]
+        bay = [(70.0, 50.0), (100.0, 50.0), (100.0, 90.0), (70.0, 90.0)]
+        other = [(0.0, 100.0), (40.0, 100.0), (40.0, 140.0), (0.0, 140.0)]
+        strong = _sheet(0.81, 0.22, "a.png", ring=body)
+        weak = _sheet(0.42, 0.30, "a.png", ring=bay)
+        sibling = _sheet(0.70, 0.25, "b.png", ring=other)
+        pages = [Path("a.png"), Path("b.png")]
+        kept, missed = georef._select_lake_sheets(
+            [strong, weak, sibling],
+            pages,
+            reviewed_partial=set(pages),
+        )
+        self.assertEqual(missed, [])
+        self.assertEqual(len(kept), 3)
+        for sheet in kept:
+            sheet["gate_iou"] = sheet["registration"].iou
+        gate = min(sheet["gate_iou"] for sheet in kept)
+        self.assertEqual(gate, 0.42)
+        self.assertLess(gate, DEFAULT_IOU_THRESHOLD)
+        # Cut sheets already keep every ring; reviewed parts must match.
+        cut_kept, cut_missed = georef._select_lake_sheets([strong, weak, sibling], pages)
+        self.assertEqual(cut_missed, [])
+        self.assertEqual(len(cut_kept), 3)
 
     def test_unscored_reviewed_part_is_still_missed(self):
         ring = [(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)]
