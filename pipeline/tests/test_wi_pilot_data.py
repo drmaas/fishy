@@ -7,8 +7,12 @@ from unittest.mock import patch
 
 from fishy_pipeline.states.wi.constants import DEFAULT_IOU_THRESHOLD
 from fishy_pipeline.states.wi.pilot_data import (
+    RECORDED_LABEL_DIR,
     REVIEWED_GCP_DIR,
     depths_match_recorded,
+    load_manual_sheet_notes,
+    manual_sheet_notes,
+    pilot_wbics,
     recorded_depths_ft,
     save_reviewed_gcps,
     validate_committed_label_files,
@@ -41,6 +45,63 @@ class PilotDataTest(unittest.TestCase):
     def test_validate_recorded_label_file_rejects_bad_pixel(self):
         errors = validate_recorded_label_file({"version": 1, "wbic": "0417300", "labels": []})
         self.assertTrue(any("missing" in err for err in errors))
+
+    def test_manual_sheet_notes_require_the_read_flag(self):
+        body = {
+            "read": "manual",
+            "source": "https://example.test/sheet.pdf",
+            "sheets": [
+                {
+                    "page": "sheet.png",
+                    "role": "bathymetry",
+                    "covers": "part",
+                    "read": "manual",
+                    "source": "https://example.test/sheet.pdf",
+                    "shore_window": [0.1, 0.2, 0.8, 0.9],
+                }
+            ],
+        }
+        self.assertEqual(len(manual_sheet_notes(body)), 1)
+        self.assertEqual(manual_sheet_notes({"sheets": body["sheets"]}), [])
+        self.assertEqual(load_manual_sheet_notes("0000000"), [])
+
+    def test_sheet_notes_without_contour_pixels_are_not_pilots(self):
+        pilots = set(pilot_wbics())
+        saw_notes = False
+        for path in sorted(RECORDED_LABEL_DIR.glob("*.json")):
+            body = json.loads(path.read_text(encoding="utf-8"))
+            labels = body.get("labels") or []
+            if labels:
+                self.assertIn(path.stem, pilots)
+                continue
+            saw_notes = True
+            self.assertNotIn(path.stem, pilots)
+            self.assertEqual(body.get("read"), "manual")
+        self.assertTrue(saw_notes)
+
+    def test_manual_sheet_window_must_be_fractions(self):
+        body = {
+            "version": 1,
+            "wbic": "0000001",
+            "map_key": "0000001a",
+            "page": "0000001a.png",
+            "unit": "ft",
+            "read": "manual",
+            "source": "https://example.test/sheet.pdf",
+            "labels": [],
+            "sheets": [
+                {
+                    "page": "0000001a.png",
+                    "role": "bathymetry",
+                    "covers": "whole",
+                    "read": "manual",
+                    "source": "https://example.test/sheet.pdf",
+                    "shore_window": [0.2, 0.2, 0.1, 0.9],
+                }
+            ],
+        }
+        errors = validate_recorded_label_file(body)
+        self.assertTrue(any("shore_window" in err for err in errors))
 
     def test_depths_match_recorded(self):
         body = {"unit": "ft", "labels": [{"pixel": [0, 0], "value": 5, "confidence": 1}]}

@@ -30,7 +30,11 @@ threshold. A multi-page document publishes when every kept sheet clears the
 threshold and each sheet's published warp places its ring on the hydro polygon
 at that threshold. The published score stays the minimum per-sheet gate IoU.
 A missed page, a sheet under the threshold, or a placed ring that misses the
-hydro polygon keeps the ``multi_sheet`` queue. A flowage is queued even when
+hydro polygon keeps the ``multi_sheet`` queue. Pages a reviewer marked as
+parts of one lake stay in that minimum instead of being dropped and scored as
+missing; a marked page with no shoreline is still missing. Reviewed control
+points rescore only a sheet within 0.10 under the gate, and only when the
+measured affine overlap rises without stretching past the anisotropy cap. A flowage is queued even when
 its hydro polygon is missing. One registration failure is queued for that lake
 and the rest of the batch still runs.
 """
@@ -52,16 +56,18 @@ from fishy_pipeline.states.wi.constants import (  # re-exported for CLI defaults
 )
 from fishy_pipeline.states.wi.hydro import FLOWAGE_HYDROTYPE, HydroWaterbody, load_hydro_polygons
 from fishy_pipeline.states.wi.manifest import read_manifest
-from fishy_pipeline.states.wi.pngutil import read_png
+from fishy_pipeline.states.wi.pngutil import RasterImage, read_png
 from fishy_pipeline.states.wi.register import (
     DEFAULT_GCP_COUNT,
+    MAX_ANISOTROPY,
     GroundControlPoint,
+    anisotropy,
     polygon_iou,
     prepare_control_points,
     register_shoreline,
     union_polygon_iou,
 )
-from fishy_pipeline.states.wi.pilot_data import load_reviewed_gcps
+from fishy_pipeline.states.wi.pilot_data import load_manual_sheet_notes, load_reviewed_gcps
 from fishy_pipeline.states.wi.raster import LETTER_LONG_INCHES, select_sheet_pages
 from fishy_pipeline.states.wi.register import registration_from_reviewed
 from fishy_pipeline.states.wi.roads import (
@@ -475,27 +481,9 @@ def _georeference_entry(
         }
 
     reviewed = load_reviewed_gcps(wbic) if wbic else None
-    if reviewed:
-        reviewed_result = _georeference_reviewed(
-            base,
-            entry=entry,
-            reviewed=reviewed,
-            water=water,
-            work_dir=work_dir,
-            manifest_path=manifest_path,
-            raster=raster,
-            flowage=flowage,
-            shared_sheet=shared_sheet,
-            multi_sheet=multi_sheet,
-            iou_threshold=iou_threshold,
-            gdal_available=gdal_available,
-            hydrotype=hydrotype,
-            waterbody_name=waterbody_name,
-        )
-        if reviewed_result is not None:
-            return reviewed_result
+    notes = load_manual_sheet_notes(wbic) if wbic else []
 
-    page_rasters = _page_rasters(entry, raster)
+    page_rasters = _drop_non_bathymetry_pages(_page_rasters(entry, raster), notes)
     hydro_ring = list(water.ring)
     road_lines: list[list[tuple[float, float]]] = []
     if fetch_roads:
@@ -508,9 +496,14 @@ def _georeference_entry(
         hydro_ring=hydro_ring,
         gcp_count=gcp_count,
         roads=road_lines,
+        windows=_shore_windows(notes, page_rasters),
     )
     sheets = _maybe_keep_all_pages(sheets, page_rasters, list(water.ring))
-    sheets, missed_pages = _select_lake_sheets(sheets, page_rasters)
+    sheets, missed_pages = _select_lake_sheets(
+        sheets,
+        page_rasters,
+        reviewed_partial=_reviewed_partial_pages(notes, page_rasters),
+    )
     out_dir = work_dir / "georef" / "lakes" / wbic / map_key
     if not sheets:
         return _unscored(
@@ -540,6 +533,7 @@ def _georeference_entry(
             sheet["gate_iou"] = min(sheet["registration"].iou, full_iou)
         else:
             sheet["gate_iou"] = sheet["registration"].iou
+    reviewed_warp = _apply_near_gate_gcps(sheets, hydro_ring, reviewed, iou_threshold)
     # A low-resolution page stays in the minimum. DPI is not a duplicate test,
     # and dropping the scan is what used to lift a letter page across the gate.
     # The headline fit is the sheet that set that minimum.
@@ -647,7 +641,7 @@ def _georeference_entry(
         "waterbody_name": waterbody_name,
         "multi_sheet": multi_sheet or len(public_sheets) > 1,
         "flowage": flowage,
-        "warp_source": "auto",
+        "warp_source": "reviewed" if reviewed_warp else "auto",
         "_sheet_rings": sheet_rings,
         "paths": {
             "gcps": str(gcp_path),
@@ -864,22 +858,32 @@ def _score_sheet_pages(
     hydro_ring: list[tuple[float, float]],
     gcp_count: int,
     roads: list[list[tuple[float, float]]] | None = None,
+    windows: dict[Path, tuple[float, float, float, float]] | None = None,
 ) -> tuple[list[dict], str | None]:
-    """Best lake-scale figure on each page, or no entry when the page has none."""
+    """Best lake-scale figure on each page, or no entry when the page has none.
+
+    ``windows`` are fractions of the page a reviewer marked as this waterbody.
+    The trace outside that window is kept only when it scores higher. A window
+    that misses the shore does not replace a better full-page trace.
+    """
     sheets: list[dict] = []
     page_error: str | None = None
     road_lines = roads or []
+    shore_windows = windows or {}
     for page_raster in page_rasters:
         image = read_png(page_raster)
-        candidates, error = _assemble_page_candidates(
-            image,
-            page_raster,
-            hydro_ring,
-            gcp_count,
-        )
+        picked, error = _picked_basins(image, page_raster, hydro_ring, gcp_count)
         if error is not None:
             page_error = error
-        picked = _pick_page_basins(candidates, hydro_ring)
+        window = shore_windows.get(page_raster)
+        if window is not None:
+            masked = _blank_outside_window(image, window)
+            alt, alt_error = _picked_basins(masked, page_raster, hydro_ring, gcp_count)
+            if _window_trace_wins(picked, alt, hydro_ring):
+                image = masked
+                picked = alt
+                if alt_error is not None:
+                    page_error = alt_error
         if road_lines and picked:
             picked = _apply_vector_road_mask(
                 image,
@@ -900,6 +904,187 @@ def _score_sheet_pages(
         for row in picked:
             sheets.append({key: row[key] for key in row if key not in {"image"}})
     return sheets, page_error
+
+
+def _picked_basins(
+    image,
+    page: Path,
+    hydro_ring: list[tuple[float, float]],
+    gcp_count: int,
+) -> tuple[list[dict], str | None]:
+    """Shore figures that may represent the lake, before road and grid clears."""
+    candidates, error = _assemble_page_candidates(image, page, hydro_ring, gcp_count)
+    return _pick_page_basins(candidates, hydro_ring), error
+
+
+def _window_trace_wins(current: list[dict], alt: list[dict], hydro_ring: list[tuple[float, float]]) -> bool:
+    """True when the windowed trace's published score is strictly higher."""
+    alt_score = _carto_published_score(alt, hydro_ring)
+    if alt_score is None:
+        return False
+    current_score = _carto_published_score(current, hydro_ring)
+    if current_score is None:
+        return True
+    return alt_score > current_score
+
+
+def _blank_outside_window(
+    image: RasterImage,
+    window: tuple[float, float, float, float],
+) -> RasterImage:
+    """White pixels outside ``window`` (left, top, right, bottom) as page fractions."""
+    left, top, right, bottom = window
+    width, height = image.width, image.height
+    x0 = max(0, min(width, int(left * width)))
+    y0 = max(0, min(height, int(top * height)))
+    x1 = max(0, min(width, int(right * width)))
+    y1 = max(0, min(height, int(bottom * height)))
+    rgb = bytearray(image.rgb)
+    white = b"\xff\xff\xff"
+    for y in range(height):
+        row = y * width * 3
+        if y < y0 or y >= y1:
+            rgb[row : row + width * 3] = white * width
+            continue
+        if x0:
+            rgb[row : row + x0 * 3] = white * x0
+        if x1 < width:
+            rgb[row + x1 * 3 : row + width * 3] = white * (width - x1)
+    return RasterImage(width, height, bytes(rgb))
+
+
+_NON_BATHYMETRY_ROLES = frozenset({"citation", "photograph", "other"})
+
+
+def _note_for_page(notes: list[dict], page: Path) -> dict | None:
+    for note in notes:
+        if note.get("page") == page.name:
+            return note
+    return None
+
+
+def _drop_non_bathymetry_pages(page_rasters: list[Path], notes: list[dict]) -> list[Path]:
+    """Leave out pages a reviewer marked as not a bathymetry sheet.
+
+    A bathymetry page with no shoreline is still a missed sheet. Dropping
+    every page is ignored, so an empty note list cannot erase the document.
+    """
+    if not notes:
+        return page_rasters
+    kept = []
+    for page in page_rasters:
+        note = _note_for_page(notes, page)
+        if note is not None and note.get("role") in _NON_BATHYMETRY_ROLES:
+            continue
+        kept.append(page)
+    return kept or list(page_rasters)
+
+
+def _shore_windows(
+    notes: list[dict],
+    page_rasters: list[Path],
+) -> dict[Path, tuple[float, float, float, float]]:
+    windows: dict[Path, tuple[float, float, float, float]] = {}
+    for page in page_rasters:
+        note = _note_for_page(notes, page)
+        if note is None or note.get("role") != "bathymetry":
+            continue
+        window = note.get("shore_window")
+        if not isinstance(window, list) or len(window) != 4:
+            continue
+        try:
+            parsed = tuple(float(value) for value in window)
+        except (TypeError, ValueError):
+            continue
+        if len(parsed) != 4:
+            continue
+        left, top, right, bottom = parsed
+        if 0.0 <= left < right <= 1.0 and 0.0 <= top < bottom <= 1.0:
+            windows[page] = (left, top, right, bottom)
+    return windows
+
+
+def _reviewed_partial_pages(notes: list[dict], page_rasters: list[Path]) -> set[Path]:
+    """Pages a reviewer marked as complementary parts of one lake.
+
+    One marked page is not a stitch. Two or more are.
+    """
+    marked: list[Path] = []
+    for page in page_rasters:
+        note = _note_for_page(notes, page)
+        if note is None:
+            continue
+        if note.get("role") == "bathymetry" and note.get("covers") == "part":
+            marked.append(page)
+    if len(marked) < 2:
+        return set()
+    return set(marked)
+
+
+def _apply_near_gate_gcps(
+    sheets: list[dict],
+    hydro_ring: list[tuple[float, float]],
+    reviewed: dict | None,
+    iou_threshold: float,
+) -> bool:
+    """Rescore a near-gate sheet with reviewed control points.
+
+    The automatic ring stays unless the reviewed affine overlap is strictly
+    higher and the axes stay within ``MAX_ANISOTROPY``. A sheet already at the
+    publish gate is left alone, and so is a sheet more than
+    ``_ANCHOR_IOU_BAND`` below it. The measured overlap is what gets stored.
+    """
+    if not sheets or not isinstance(reviewed, dict):
+        return False
+    page_name = reviewed.get("page")
+    raw_gcps = reviewed.get("gcps")
+    if not isinstance(page_name, str) or not isinstance(raw_gcps, list) or len(raw_gcps) < 4:
+        return False
+    points: list[GroundControlPoint] = []
+    for item in raw_gcps:
+        if not isinstance(item, dict):
+            return False
+        try:
+            points.append(
+                GroundControlPoint(
+                    pixel=float(item["pixel"]),
+                    line=float(item["line"]),
+                    easting=float(item["easting"]),
+                    northing=float(item["northing"]),
+                )
+            )
+        except (KeyError, TypeError, ValueError):
+            return False
+    adopted = False
+    floor = iou_threshold - _ANCHOR_IOU_BAND
+    for sheet in sheets:
+        if sheet["page"].name != page_name:
+            continue
+        gate = float(sheet.get("gate_iou", sheet["registration"].iou))
+        if gate >= iou_threshold or gate < floor:
+            continue
+        try:
+            registration = registration_from_reviewed(
+                list(sheet["ring"]),
+                list(hydro_ring),
+                points,
+                method="affine",
+            )
+        except (ValueError, ZeroDivisionError):
+            continue
+        if anisotropy(registration.affine) > MAX_ANISOTROPY:
+            continue
+        trial = dict(sheet)
+        trial["registration"] = registration
+        full_iou = _full_hydro_iou(trial, hydro_ring)
+        new_gate = min(registration.iou, full_iou) if sheet["cut_fraction"] >= _PARTIAL_CUT else registration.iou
+        if new_gate <= gate:
+            continue
+        sheet["registration"] = registration
+        sheet["full_iou"] = full_iou
+        sheet["gate_iou"] = new_gate
+        adopted = True
+    return adopted
 
 
 def _collect_page_candidates(
@@ -1749,6 +1934,7 @@ def _closed_sheets_to_keep(unique: list[dict]) -> list[dict]:
 def _select_lake_sheets(
     sheets: list[dict],
     page_rasters: list[Path],
+    reviewed_partial: set[Path] | None = None,
 ) -> tuple[list[dict], list[Path]]:
     """Keep every page when any sheet is cut. Closed siblings rank by affine.
 
@@ -1759,7 +1945,23 @@ def _select_lake_sheets(
     whose published score also clears stays with it, including when two or
     more affines already cleared. When no affine clears, every published score
     at or above 0.75 stays. A raster that is not in the kept set is missed.
+
+    ``reviewed_partial`` is two or more pages a reviewer marked as parts of
+    one lake. Those scored sheets all stay, including when none clears the
+    gate, so a sibling is not turned into a missed page that zeros the lake.
+    The gate is still the minimum sheet score. A marked page with no shoreline
+    is still missed. ``combined_iou`` is not consulted.
     """
+    if reviewed_partial and len(reviewed_partial) >= 2:
+        if not sheets:
+            return [], list(page_rasters)
+        by_page: dict[Path, dict] = {}
+        for sheet in sheets:
+            current = by_page.get(sheet["page"])
+            if current is None or _prefer_sheet(sheet, current):
+                by_page[sheet["page"]] = sheet
+        kept = list(by_page.values())
+        return kept, _pages_not_kept(kept, page_rasters)
     if not sheets:
         return [], list(page_rasters)
     partial = [sheet for sheet in sheets if sheet["cut_fraction"] >= _PARTIAL_CUT]

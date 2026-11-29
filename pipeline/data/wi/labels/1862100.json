@@ -17,5 +17,42 @@
     {"pixel": [2380, 1380], "value": 9, "unit": "m", "confidence": 0.95},
     {"pixel": [2395, 1320], "value": 10, "unit": "m", "confidence": 0.95},
     {"pixel": [2410, 1260], "value": 10.3, "unit": "m", "confidence": 0.95}
+  ],
+  "read": "manual",
+  "source": "https://apps.dnr.wi.gov/doclink/lakes_maps/1862100a.pdf",
+  "review_minutes": 6,
+  "sheets": [
+    {
+      "page": "1862100a-p0.png",
+      "role": "bathymetry",
+      "covers": "whole",
+      "neatline": true,
+      "shore_closed": true,
+      "runs_off_page": false,
+      "read": "manual",
+      "source": "https://apps.dnr.wi.gov/doclink/lakes_maps/1862100a.pdf",
+      "shore_window": [0.12, 0.02, 0.78, 0.82],
+      "note": "One whole-lake sheet in meters. A small separate pond sits east of the main basin and is not this waterbody. North arrow on the left points up. Mapped August 1983. Recorded contour pixels are on this page."
+    },
+    {
+      "page": "1862100a-p1.png",
+      "role": "citation",
+      "covers": "whole",
+      "neatline": false,
+      "shore_closed": false,
+      "runs_off_page": false,
+      "read": "manual",
+      "source": "https://apps.dnr.wi.gov/doclink/lakes_maps/1862100a.pdf",
+      "note": "Letter citation page."
+    }
+  ],
+  "depths_read": [
+    {
+      "value": 10.3,
+      "unit": "m",
+      "where": "legend maximum depth",
+      "read": "manual",
+      "source": "https://apps.dnr.wi.gov/doclink/lakes_maps/1862100a.pdf"
+    }
   ]
 }

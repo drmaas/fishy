@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "wbic": "1630700",
+  "map_key": "1630700a",
+  "page": "1630700a-p0.png",
+  "unit": "ft",
+  "read": "manual",
+  "source": "https://apps.dnr.wi.gov/doclink/lakes_maps/1630700a.pdf",
+  "review_minutes": 8,
+  "labels": [],
+  "sheets": [
+    {
+      "page": "1630700a-p0.png",
+      "role": "bathymetry",
+      "covers": "part",
+      "neatline": true,
+      "shore_closed": true,
+      "runs_off_page": false,
+      "read": "manual",
+      "source": "https://apps.dnr.wi.gov/doclink/lakes_maps/1630700a.pdf",
+      "shore_window": [
+        0.04,
+        0.02,
+        0.52,
+        0.78
+      ],
+      "note": "One sheet draws two basins that meet near the middle. This waterbody is the left basin. The right basin is a different waterbody. A road crosses the south end. North is up. Mapped June 10, 1941. Scale 1 inch = 500 feet."
+    },
+    {
+      "page": "1630700a-p1.png",
+      "role": "citation",
+      "covers": "whole",
+      "neatline": false,
+      "shore_closed": false,
+      "runs_off_page": false,
+      "read": "manual",
+      "source": "https://apps.dnr.wi.gov/doclink/lakes_maps/1630700a.pdf",
+      "note": "Letter citation page."
+    }
+  ],
+  "depths_read": [
+    {
+      "value": 5,
+      "unit": "ft",
+      "where": "legend contour interval",
+      "read": "manual",
+      "source": "https://apps.dnr.wi.gov/doclink/lakes_maps/1630700a.pdf"
+    },
+    {
+      "value": 10,
+      "unit": "ft",
+      "where": "contour label on the left basin",
+      "read": "manual",
+      "source": "https://apps.dnr.wi.gov/doclink/lakes_maps/1630700a.pdf"
+    },
+    {
+      "value": 15,
+      "unit": "ft",
+      "where": "contour label on the left basin",
+      "read": "manual",
+      "source": "https://apps.dnr.wi.gov/doclink/lakes_maps/1630700a.pdf"
+    },
+    {
+      "value": 20,
+      "unit": "ft",
+      "where": "contour label on the left basin",
+      "read": "manual",
+      "source": "https://apps.dnr.wi.gov/doclink/lakes_maps/1630700a.pdf"
+    },
+    {
+      "value": 23,
+      "unit": "ft",
+      "where": "legend maximum depth for the sheet, which draws both basins",
+      "read": "manual",
+      "source": "https://apps.dnr.wi.gov/doclink/lakes_maps/1630700a.pdf"
+    }
+  ]
+}
