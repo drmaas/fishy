@@ -2816,6 +2816,166 @@ class ControlPointTest(unittest.TestCase):
         self.assertIsNone(reason)
 
 
+class CompactBasinTest(unittest.TestCase):
+    """A contoured lake in the corner of a quad is still a shore.
+
+    The 3% area floor and the 18% span floor drop symbols. They also drop a
+    second lake that does not fill the sheet. The exemption is the contoured
+    basin that is not nested in a larger figure, and only when it outscores
+    the rings that already cleared those floors.
+    """
+
+    def _speckle(self, rgb: bytearray, width: int, ring: list[tuple[int, int]]) -> None:
+        xs = [point[0] for point in ring]
+        ys = [point[1] for point in ring]
+        for y in range(min(ys) + 2, max(ys) - 1, 3):
+            for x in range(min(xs) + 2, max(xs) - 1, 3):
+                if not georef._point_in_ring(x, y, [(float(px), float(py)) for px, py in ring]):
+                    continue
+                index = (y * width + x) * 3
+                rgb[index : index + 3] = b"\x00\x00\x00"
+
+    def _sheet(self) -> tuple[RasterImage, list[tuple[int, int]], list[tuple[int, int]]]:
+        width, height = 500, 400
+        rgb = bytearray([255]) * (width * height * 3)
+        target = []
+        for index in range(48):
+            angle = index / 48 * 2 * math.pi
+            radius = 32 + 8 * math.sin(angle * 3)
+            target.append((int(78 + radius * math.cos(angle)), int(90 + radius * math.sin(angle))))
+        other = [(300, 220), (390, 215), (360, 250)]
+        _ink_polyline(rgb, width, target, close=True)
+        _ink_polyline(rgb, width, other, close=True)
+        self._speckle(rgb, width, target)
+        self._speckle(rgb, width, other)
+        return RasterImage(width=width, height=height, rgb=bytes(rgb)), target, other
+
+    def test_a_corner_basin_registers_when_the_larger_rings_do_not_match(self):
+        image, target, _other = self._sheet()
+        figures = extract_shoreline_figures(image)
+        target_center = (sum(point[0] for point in target) / len(target), sum(point[1] for point in target) / len(target))
+        match = min(
+            figures,
+            key=lambda figure: math.hypot(
+                sum(point[0] for point in figure.ring) / len(figure.ring) - target_center[0],
+                sum(point[1] for point in figure.ring) / len(figure.ring) - target_center[1],
+            ),
+        )
+        span = georef._span_fraction(list(match.ring), image.width, image.height)
+        area = abs(georef._polygon_area(list(match.ring))) / float(image.width * image.height)
+        ink = georef.interior_ink_fraction(image, match.ring)
+        self.assertLess(span, 0.18)
+        self.assertGreaterEqual(span, georef.MIN_FIGURE_SPAN)
+        self.assertLess(area, 0.03)
+        self.assertGreaterEqual(area, georef.COMPACT_BASIN_MIN_AREA)
+        self.assertGreaterEqual(ink, georef.COMPACT_BASIN_MIN_INK)
+        self.assertIsNone(
+            georef._score_ring(
+                image,
+                list(match.ring),
+                list(match.on_frame),
+                hydro_ring=list(match.ring),
+                gcp_count=8,
+                page=Path("quad.png"),
+                _allow_compact=False,
+            )
+        )
+        hydro = [(float(point[0]), float(point[1])) for point in match.ring]
+        candidates, error = georef._assemble_page_candidates(image, Path("quad.png"), hydro, 8)
+        self.assertIsNone(error)
+        self.assertTrue(any(row.get("compact") for row in candidates))
+        picked = georef._pick_page_basins(candidates, hydro)
+        self.assertEqual(len(picked), 1)
+        self.assertGreaterEqual(picked[0]["registration"].iou, DEFAULT_IOU_THRESHOLD)
+        chosen = georef._ring_centroid(picked[0]["ring"])
+        self.assertLess(math.hypot(chosen[0] - target_center[0], chosen[1] - target_center[1]), 40.0)
+
+    def test_a_shore_that_clears_the_gate_is_not_replaced(self):
+        hydro = [(0.0, 0.0), (100.0, 0.0), (100.0, 80.0), (0.0, 80.0)]
+        image = RasterImage(width=10, height=10, rgb=bytes([255]) * 300)
+        normal = {
+            "compact": False,
+            "registration": _registration(0.90),
+            "cut_fraction": 0.0,
+            "ring": hydro,
+            "ink": 0.20,
+            "area": 8000.0,
+            "image": image,
+        }
+        compact = {
+            "compact": True,
+            "registration": _registration(0.97),
+            "cut_fraction": 0.0,
+            "ring": hydro,
+            "ink": 0.20,
+            "area": 400.0,
+            "image": image,
+        }
+        kept = georef._limit_compact_basins([compact, normal], hydro)
+        self.assertEqual(kept, [normal])
+
+    def test_a_corner_basin_replaces_a_weaker_ring(self):
+        hydro = [(0.0, 0.0), (40.0, 0.0), (40.0, 30.0), (0.0, 30.0)]
+        image = RasterImage(width=10, height=10, rgb=bytes([255]) * 300)
+        normal = {
+            "compact": False,
+            "registration": _registration(0.42),
+            "cut_fraction": 0.0,
+            "ring": [(0.0, 0.0), (80.0, 0.0), (80.0, 70.0), (0.0, 70.0)],
+            "ink": 0.20,
+            "area": 5000.0,
+            "image": image,
+        }
+        compact = {
+            "compact": True,
+            "registration": _registration(0.86),
+            "cut_fraction": 0.0,
+            "ring": hydro,
+            "ink": 0.22,
+            "area": 500.0,
+            "image": image,
+        }
+        kept = georef._limit_compact_basins([normal, compact], hydro)
+        self.assertEqual(kept, [compact])
+
+    def test_an_inner_contour_is_nested_and_not_a_compact_basin(self):
+        from fishy_pipeline.states.wi.shoreline import ShoreFigure
+
+        outer = [(0.0, 0.0), (100.0, 0.0), (100.0, 80.0), (0.0, 80.0)]
+        inner = [(30.0, 25.0), (50.0, 25.0), (50.0, 45.0), (30.0, 45.0)]
+        figures = [
+            ShoreFigure(tuple(outer), tuple(False for _ in outer)),
+            ShoreFigure(tuple(inner), tuple(False for _ in inner)),
+        ]
+        nested = georef._nested_figure_mask(figures)
+        self.assertEqual(nested, [False, True])
+
+    def test_cleanup_does_not_introduce_a_corner_basin(self):
+        full = {"compact": False}
+        corner = {"compact": True}
+        self.assertEqual(georef._preserve_basin_class([full], [full, corner]), [full])
+        self.assertEqual(georef._preserve_basin_class([corner], [full, corner]), [full, corner])
+
+    def test_low_ink_under_the_size_floor_stays_rejected(self):
+        width, height = 400, 300
+        rgb = bytearray([255]) * (width * height * 3)
+        ring = [(20, 20), (70, 18), (78, 55), (24, 60)]
+        _ink_polyline(rgb, width, ring, close=True)
+        image = RasterImage(width=width, height=height, rgb=bytes(rgb))
+        traced = [(float(x), float(y)) for x, y in ring]
+        self.assertIsNone(
+            georef._score_ring(
+                image,
+                traced,
+                [False] * len(traced),
+                hydro_ring=traced,
+                gcp_count=8,
+                page=Path("speck.png"),
+                _allow_compact=True,
+            )
+        )
+
+
 class Sample9288FixtureTest(unittest.TestCase):
     """The 40-lake no-regression claim is only reproducible while this file agrees with itself.
 
