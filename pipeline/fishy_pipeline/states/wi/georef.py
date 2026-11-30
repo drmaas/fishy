@@ -963,11 +963,28 @@ def _note_for_page(notes: list[dict], page: Path) -> dict | None:
     return None
 
 
+def _page_holds_lake_figure(page: Path) -> bool:
+    """True when the raster still has a shoreline figure worth scoring.
+
+    A reviewer role of citation, photograph, or other is an observation, not a
+    hard drop. ``_is_citation_raster`` keeps any page that still holds a lake
+    figure; role notes must not be more aggressive than that check.
+    """
+    try:
+        image = read_png(page)
+    except (OSError, ValueError):
+        return False
+    return bool(extract_shoreline_figures(image))
+
+
 def _drop_non_bathymetry_pages(page_rasters: list[Path], notes: list[dict]) -> list[Path]:
     """Leave out pages a reviewer marked as not a bathymetry sheet.
 
     A bathymetry page with no shoreline is still a missed sheet. Dropping
     every page is ignored, so an empty note list cannot erase the document.
+    A role of citation, photograph, or other does not drop a page that still
+    holds a lake figure: that page stays in the missed-page / per-sheet
+    minimum so a mislabeled shore cannot lift the gate.
     """
     if not notes:
         return page_rasters
@@ -975,6 +992,8 @@ def _drop_non_bathymetry_pages(page_rasters: list[Path], notes: list[dict]) -> l
     for page in page_rasters:
         note = _note_for_page(notes, page)
         if note is not None and note.get("role") in _NON_BATHYMETRY_ROLES:
+            if _page_holds_lake_figure(page):
+                kept.append(page)
             continue
         kept.append(page)
     return kept or list(page_rasters)
@@ -1949,19 +1968,15 @@ def _select_lake_sheets(
     ``reviewed_partial`` is two or more pages a reviewer marked as parts of
     one lake. Those scored sheets all stay, including when none clears the
     gate, so a sibling is not turned into a missed page that zeros the lake.
-    The gate is still the minimum sheet score. A marked page with no shoreline
-    is still missed. ``combined_iou`` is not consulted.
+    Every ring stays, the same way a cut-sheet document keeps every ring: a
+    second basin on one partial page must remain in the minimum. The gate is
+    still the minimum sheet score. A marked page with no shoreline is still
+    missed. ``combined_iou`` is not consulted.
     """
     if reviewed_partial and len(reviewed_partial) >= 2:
         if not sheets:
             return [], list(page_rasters)
-        by_page: dict[Path, dict] = {}
-        for sheet in sheets:
-            current = by_page.get(sheet["page"])
-            if current is None or _prefer_sheet(sheet, current):
-                by_page[sheet["page"]] = sheet
-        kept = list(by_page.values())
-        return kept, _pages_not_kept(kept, page_rasters)
+        return list(sheets), _pages_not_kept(sheets, page_rasters)
     if not sheets:
         return [], list(page_rasters)
     partial = [sheet for sheet in sheets if sheet["cut_fraction"] >= _PARTIAL_CUT]

@@ -14,8 +14,11 @@ from fishy_pipeline.states.wi import georef as wi_georef
 from fishy_pipeline.states.wi import ingest as wi_ingest
 from fishy_pipeline.states.wi import package as wi_package
 from fishy_pipeline.states.wi import pilot_setup as wi_pilot_setup
+from fishy_pipeline.states.wi import sample_bench as wi_sample_bench
 
-WI_COMMANDS = frozenset({"ingest", "georef", "contours", "gcp-review", "pilot-setup", "package"})
+WI_COMMANDS = frozenset(
+    {"ingest", "georef", "contours", "gcp-review", "pilot-setup", "package", "sample-bench"}
+)
 SHARED_COMMANDS = frozenset({"build", "upload"})
 
 
@@ -47,6 +50,10 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser(
         "package",
         help="(wi) Build per-lake JSON and lakes_index.json for versioned R2 keys",
+    )
+    sub.add_parser(
+        "sample-bench",
+        help="(wi) Rerun or compare the seed-9288 forty-lake georef bench",
     )
     return parser
 
@@ -96,6 +103,9 @@ def dispatch(argv: list[str]) -> None:
         return
     if command == "package":
         wi_package.main(extra)
+        return
+    if command == "sample-bench":
+        wi_sample_bench.main(extra)
         return
 
 

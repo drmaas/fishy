@@ -2,6 +2,37 @@
 
 Synthetic sheet used by `pipeline/tests/test_wi_georef.py` and `python3 -m fishy_pipeline --state wi georef --fixtures`. No DNR raster or hydro extract is stored here.
 
+## seed-9288 forty-lake bench
+
+`sample-9288.json` records before/after gate scores for the forty lakes selected with seed `9288`. `Sample9288FixtureTest` only checks that file against itself. To remeasure against the live georef path:
+
+```bash
+# Needs the wi extra (PyMuPDF) and network the first time. PDFs land under
+# pipeline/.cache/wi/sources/, hydro under pipeline/.cache/wi/sample-9288-hydro.geojson,
+# rasters under pipeline/work/wi/rasters/. None of those are committed.
+PYTHONPATH=pipeline python3 -m fishy_pipeline --state wi sample-bench measure \
+  --cache-dir pipeline/.cache/wi \
+  --work-dir pipeline/work/wi \
+  --out pipeline/work/wi/sample-9288-results.json
+
+# Resume a partial measure (keeps lakes already in --out):
+PYTHONPATH=pipeline python3 -m fishy_pipeline --state wi sample-bench measure \
+  --resume --out pipeline/work/wi/sample-9288-results.json
+
+# Compare measure output to a baseline fixture (usually origin/main's copy):
+PYTHONPATH=pipeline python3 -m fishy_pipeline --state wi sample-bench scorecard \
+  --results pipeline/work/wi/sample-9288-results.json \
+  --baseline path/to/main-sample-9288.json
+
+# Rewrite the committed fixture: before := baseline after, after := measure results
+PYTHONPATH=pipeline python3 -m fishy_pipeline --state wi sample-bench write-fixture \
+  --results pipeline/work/wi/sample-9288-results.json \
+  --baseline path/to/main-sample-9288.json \
+  --fixture fixtures/wi-georef/sample-9288.json
+```
+
+Use `--no-fetch` when the cache already holds every PDF, raster, and the hydro extract. The harness stays generic: WBICs come only from `selection.kept`. Do not commit PDFs, rasters, hydro extracts, or anything under `pipeline/.cache` / `pipeline/work`.
+
 `known-transform.json` is the whole fixture. The test draws a map (neatline, full-span grid, corner legend, and the shorelines for that sheet) and a matching EPSG:3071 hydro ring from:
 
 ```text

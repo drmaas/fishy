@@ -46,6 +46,12 @@ PYTHONPATH=pipeline python3 -m fishy_pipeline --state wi contours --hydro /path/
 # Wisconsin package (per-lake JSON + lakes_index under wi/v1; --fixtures needs no work tree)
 PYTHONPATH=pipeline python3 -m fishy_pipeline --state wi package --fixtures --dest pipeline/work/wi/publish
 PYTHONPATH=pipeline python3 -m fishy_pipeline --state wi package --hydro /path/to/24k-hydro.geojson --dry-run --upload
+
+# Seed-9288 forty-lake georef bench (PDFs/rasters/hydro stay under .cache / work; not committed)
+PYTHONPATH=pipeline python3 -m fishy_pipeline --state wi sample-bench measure \
+  --out pipeline/work/wi/sample-9288-results.json
+PYTHONPATH=pipeline python3 -m fishy_pipeline --state wi sample-bench scorecard \
+  --results pipeline/work/wi/sample-9288-results.json
 ```
 
 Each `package` run wipes the local `wi/v1` staging tree, writes `wi/v1/<build-id>/lakes/<wbic>.json` and `lakes_index.json`, and records upload keys in `package-manifest.json`. R2 upload is atomic at the generation level: every object under the new prefix uploads first, then `wi/v1/current.json` points at that generation. Older `wi/v1/<build-id>/` prefixes may be deleted manually or in a later prune step.

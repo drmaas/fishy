@@ -33,6 +33,7 @@ Also read the nearest package file before editing that package:
 | Worker routes, MapTiler proxy, and lake MapServer proxy | `apps/web/lib/server/config.ts`, `apps/web/lib/server/lakes.ts`, `apps/web/worker/index.ts` |
 | Map and lake panel | `apps/web/src` |
 | Contour and raster commands | `pipeline/fishy_pipeline` |
+| Seed-9288 forty-lake georef bench | `pipeline/fishy_pipeline/states/wi/sample_bench.py`, `fixtures/wi-georef/` |
 | CI or deploy | `.github/workflows` |
 
 ## Commands
