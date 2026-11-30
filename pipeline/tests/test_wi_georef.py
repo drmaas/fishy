@@ -3066,6 +3066,67 @@ class ManualSheetReviewTest(unittest.TestCase):
         self.assertEqual(cut_missed, [])
         self.assertEqual(len(cut_kept), 3)
 
+    def test_live_order_keeps_weaker_same_page_basin_in_the_minimum(self):
+        # Identity-affine cut sheets: preferred rings union to 1.0 and beat the
+        # best single by more than 0.02, so the old maybe_keep-before-select
+        # order dropped the 0.40 bay and published gate 0.779221. The live
+        # _georeference_entry order must keep all three rings and stay under
+        # the publish threshold.
+        hydro = [(0.0, 0.0), (100.0, 0.0), (100.0, 100.0), (0.0, 100.0)]
+        body = [(0.0, 0.0), (79.87, 0.0), (79.87, 100.0), (0.0, 100.0)]
+        bay = [(60.0, 0.0), (100.0, 0.0), (100.0, 100.0), (60.0, 100.0)]
+        sibling = [(22.08, 0.0), (100.0, 0.0), (100.0, 100.0), (22.08, 100.0)]
+        body_iou = polygon_iou(body, hydro)
+        bay_iou = polygon_iou(bay, hydro)
+        sibling_iou = polygon_iou(sibling, hydro)
+        self.assertAlmostEqual(body_iou, 0.7987, places=3)
+        self.assertAlmostEqual(bay_iou, 0.40, places=2)
+        self.assertAlmostEqual(sibling_iou, 0.779221, places=5)
+        self.assertEqual(union_polygon_iou([body, sibling], hydro), 1.0)
+        strong = _sheet(body_iou, 0.22, "a.png", ring=body)
+        weak = _sheet(bay_iou, 0.30, "a.png", ring=bay)
+        other = _sheet(sibling_iou, 0.25, "b.png", ring=sibling)
+        pages = [Path("a.png"), Path("b.png")]
+        scored = [strong, weak, other]
+
+        # Select alone already keeps the bay; this pins the keep-all path.
+        select_kept, select_missed = georef._select_lake_sheets(scored, pages)
+        self.assertEqual(select_missed, [])
+        self.assertEqual(len(select_kept), 3)
+
+        # Live order: select, then maybe_keep (as in _georeference_entry).
+        sheets, missed_pages = georef._select_lake_sheets(list(scored), pages)
+        sheets = georef._maybe_keep_all_pages(sheets, pages, hydro)
+        missed_pages = georef._pages_not_kept(sheets, pages)
+        self.assertEqual(missed_pages, [])
+        self.assertEqual(len(sheets), 3)
+        self.assertTrue(any(sheet["registration"].iou == weak["registration"].iou for sheet in sheets))
+
+        for sheet in sheets:
+            full_iou = georef._full_hydro_iou(sheet, hydro)
+            if sheet["cut_fraction"] >= georef._PARTIAL_CUT:
+                sheet["gate_iou"] = min(sheet["registration"].iou, full_iou)
+            else:
+                sheet["gate_iou"] = sheet["registration"].iou
+        gate, queue = georef._stitch_gate(sheets, hydro, missed_pages, DEFAULT_IOU_THRESHOLD)
+        self.assertAlmostEqual(gate, round(bay_iou, 6))
+        self.assertLess(gate, DEFAULT_IOU_THRESHOLD)
+        reasons = georef._reasons(
+            flowage=False,
+            shared_sheet=False,
+            low_iou=gate < DEFAULT_IOU_THRESHOLD,
+            multi_sheet=False,
+            shoreline_found=True,
+            registration_error=False,
+            warp_failed=False,
+            several_pages_passed=queue,
+        )
+        self.assertIn("iou_below_threshold", reasons)
+        self.assertEqual("needs_review" if reasons else "auto", "needs_review")
+
+        # Direct maybe_keep on the scored list must also refuse to drop the bay.
+        self.assertEqual(len(georef._maybe_keep_all_pages(list(scored), pages, hydro)), 3)
+
     def test_unscored_reviewed_part_is_still_missed(self):
         ring = [(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)]
         only = _sheet(0.62, 0.0, "a.png", ring)

@@ -394,9 +394,19 @@ def _maybe_keep_all_pages(
     sheets: list[dict],
     page_rasters: list[Path],
     hydro_ring: list[tuple[float, float]],
+    reviewed_partial: set[Path] | None = None,
 ) -> list[dict]:
-    """Keep one sheet per page when stitching raises overlap on the hydro polygon."""
+    """Keep one sheet per page when stitching raises overlap on the hydro polygon.
+
+    Cut sheets and reviewed multi-page parts keep every scored ring in the lake
+    minimum. Collapsing to the preferred ring per page would drop a weaker
+    same-page basin and can lift the gate above the publish threshold.
+    """
     if len(page_rasters) <= 1 or len(sheets) <= 1:
+        return sheets
+    if reviewed_partial and len(reviewed_partial) >= 2:
+        return sheets
+    if any(float(sheet.get("cut_fraction") or 0.0) >= _PARTIAL_CUT for sheet in sheets):
         return sheets
     by_page: dict[Path, dict] = {}
     for sheet in sheets:
@@ -498,12 +508,24 @@ def _georeference_entry(
         roads=road_lines,
         windows=_shore_windows(notes, page_rasters),
     )
-    sheets = _maybe_keep_all_pages(sheets, page_rasters, list(water.ring))
+    reviewed_partial = _reviewed_partial_pages(notes, page_rasters)
+    # Selection decides which rings belong in the lake minimum. Run it before
+    # the stitch collapse so a cut or reviewed-partial keep-all is not undone
+    # by dropping every other ring on a page. _maybe_keep_all_pages still no-ops
+    # when any kept sheet is cut or reviewed-partial, including if call order
+    # changes later.
     sheets, missed_pages = _select_lake_sheets(
         sheets,
         page_rasters,
-        reviewed_partial=_reviewed_partial_pages(notes, page_rasters),
+        reviewed_partial=reviewed_partial,
     )
+    sheets = _maybe_keep_all_pages(
+        sheets,
+        page_rasters,
+        list(water.ring),
+        reviewed_partial=reviewed_partial,
+    )
+    missed_pages = _pages_not_kept(sheets, page_rasters)
     out_dir = work_dir / "georef" / "lakes" / wbic / map_key
     if not sheets:
         return _unscored(
