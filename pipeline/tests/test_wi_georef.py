@@ -768,7 +768,7 @@ class FixtureGeorefTest(unittest.TestCase):
     def test_shared_map_key_is_not_a_primary_key(self):
         shared = [item for item in self.results["items"] if item["map_key"] == "1500000a"]
         self.assertEqual({item["wbic"] for item in shared}, {"1500000", "1500001"})
-        self.assertEqual(len(self.results["items"]), 10)
+        self.assertEqual(len(self.results["items"]), len(json.loads(SPEC_PATH.read_text(encoding="utf-8"))["cases"]))
 
     def test_single_sheet_auto_lake_uses_min_gate_iou(self):
         """Regression pin for the single-sheet min(per-sheet gate_iou) publish path."""
@@ -836,6 +836,13 @@ class FixtureGeorefTest(unittest.TestCase):
         self.assertEqual(item["qa_status"], "auto")
         self.assertEqual(item["hydrotype"], 707)
 
+    def test_lake_named_flowage_with_hydrotype_706_uses_ordinary_path(self):
+        item = self.by_pair[("1403201", "1403201a")]
+        self.assertGreaterEqual(item["iou"], 0.90)
+        self.assertNotIn("flowage", item["reasons"])
+        self.assertEqual(item["qa_status"], "auto")
+        self.assertEqual(item["hydrotype"], 706)
+
     def test_hydro_missing_skipped_like_any_other_lake(self):
         item = self.by_pair[("1403299", "1403299a")]
         self.assertEqual(item["qa_status"], "skipped")
@@ -843,6 +850,14 @@ class FixtureGeorefTest(unittest.TestCase):
         self.assertIsNone(item["iou"])
         queued = {(row["wbic"], row["map_key"]) for row in self.queue["items"]}
         self.assertNotIn(("1403299", "1403299a"), queued)
+
+    def test_flowage_name_without_polygon_skips_hydro_geometry_missing(self):
+        item = self.by_pair[("1403202", "1403202a")]
+        self.assertEqual(item["qa_status"], "skipped")
+        self.assertEqual(item["skip_reason"], "hydro_geometry_missing")
+        self.assertNotIn("flowage", item.get("reasons") or [])
+        queued = {(row["wbic"], row["map_key"]) for row in self.queue["items"]}
+        self.assertNotIn(("1403202", "1403202a"), queued)
 
     def test_multi_sheet_publishes_when_every_sheet_passes(self):
         combined = []
@@ -3274,25 +3289,12 @@ class Sample9288FixtureTest(unittest.TestCase):
     def test_no_lake_passed_before_and_queues_after(self):
         summary = self.body["summary"]
         self.assertEqual(summary["pass_to_queue"], [])
-        # An honest remeasure may float gate IoU by a fraction of a millimeter.
-        remeasure_slack = 0.002
+        self.assertEqual(summary["passing_score_decreased"], [])
         for row in self.body["lakes"]:
             if row["before"]["qa_status"] != "auto":
                 continue
             self.assertEqual(row["after"]["qa_status"], "auto", row["wbic"])
-            before_iou = row["before"]["gate_iou"]
-            after_iou = row["after"]["gate_iou"]
-            if before_iou is None or after_iou is None:
-                continue
-            self.assertGreaterEqual(
-                after_iou,
-                before_iou - remeasure_slack,
-                row["wbic"],
-            )
-        for wbic in summary.get("passing_score_decreased") or []:
-            row = next(item for item in self.body["lakes"] if item["wbic"] == wbic)
-            drop = float(row["before"]["gate_iou"]) - float(row["after"]["gate_iou"])
-            self.assertLessEqual(drop, remeasure_slack, wbic)
+            self.assertGreaterEqual(row["after"]["gate_iou"], row["before"]["gate_iou"], row["wbic"])
 
     def test_the_gate_is_the_minimum_sheet_score(self):
         self.assertIn("0.75", self.body["gate"])

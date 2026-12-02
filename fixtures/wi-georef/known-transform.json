@@ -127,6 +127,20 @@
       "role": "hydro_missing",
       "hydrotype": 707,
       "name": "Lost Flowage"
+    },
+    {
+      "wbic": "1403201",
+      "map_key": "1403201a",
+      "role": "match",
+      "hydrotype": 706,
+      "name": "Petenwell Flowage"
+    },
+    {
+      "wbic": "1403202",
+      "map_key": "1403202a",
+      "role": "hydro_missing",
+      "hydrotype": 706,
+      "name": "Hidden Flowage"
     }
   ]
 }
