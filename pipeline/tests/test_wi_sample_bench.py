@@ -60,10 +60,17 @@ class SampleBenchHarnessTest(unittest.TestCase):
         self.assertEqual(row["qa_status"], "auto")
         self.assertEqual(row["warp_status"], "ok")
         skipped = measurement_from_item(
-            {"wbic": "0000002", "iou": None, "qa_status": "skipped", "reasons": ["flowage"]}
+            {
+                "wbic": "0000002",
+                "iou": None,
+                "qa_status": "skipped",
+                "skip_reason": "hydro_geometry_missing",
+                "reasons": [],
+            }
         )
         self.assertEqual(skipped["qa_status"], "needs_review")
         self.assertIsNone(skipped["gate_iou"])
+        self.assertEqual(skipped["reasons"], [])
 
     def test_summarize_detects_pass_to_queue_and_score_drop(self):
         lakes = [

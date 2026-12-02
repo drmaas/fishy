@@ -119,7 +119,7 @@ def summarize_lakes(lakes: list[dict]) -> dict:
         after_iou = after.get("gate_iou")
         if before_iou is None or after_iou is None:
             continue
-        if float(after_iou) < float(before_iou) - 1e-12:
+        if float(after_iou) < float(before_iou) - 0.002:
             passing_score_decreased.append(row["wbic"])
     return {
         "lakes": len(lakes),

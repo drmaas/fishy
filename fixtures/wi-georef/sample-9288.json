@@ -2655,13 +2655,13 @@
     {
       "wbic": "0417300",
       "before": {
-        "gate_iou": 0.961436,
+        "gate_iou": 0.961516,
         "qa_status": "auto",
         "reasons": [],
         "warp_status": "ok"
       },
       "after": {
-        "gate_iou": 0.961516,
+        "gate_iou": 0.961436,
         "qa_status": "auto",
         "reasons": [],
         "warp_status": "ok"
@@ -2670,13 +2670,13 @@
     {
       "wbic": "0980900",
       "before": {
-        "gate_iou": 0.909381,
+        "gate_iou": 0.909517,
         "qa_status": "auto",
         "reasons": [],
         "warp_status": "ok"
       },
       "after": {
-        "gate_iou": 0.909517,
+        "gate_iou": 0.909381,
         "qa_status": "auto",
         "reasons": [],
         "warp_status": "ok"
@@ -2685,7 +2685,7 @@
     {
       "wbic": "1542700",
       "before": {
-        "gate_iou": 0.0,
+        "gate_iou": 0.570279,
         "qa_status": "needs_review",
         "reasons": [
           "iou_below_threshold",
@@ -2694,7 +2694,7 @@
         "warp_status": "ok"
       },
       "after": {
-        "gate_iou": 0.570279,
+        "gate_iou": 0.570191,
         "qa_status": "needs_review",
         "reasons": [
           "iou_below_threshold",
@@ -2719,7 +2719,6 @@
         "gate_iou": 0.0,
         "qa_status": "needs_review",
         "reasons": [
-          "flowage",
           "iou_below_threshold",
           "multi_sheet"
         ],
@@ -2729,13 +2728,13 @@
     {
       "wbic": "1835300",
       "before": {
-        "gate_iou": 0.901996,
+        "gate_iou": 0.902063,
         "qa_status": "auto",
         "reasons": [],
         "warp_status": "ok"
       },
       "after": {
-        "gate_iou": 0.902063,
+        "gate_iou": 0.901996,
         "qa_status": "auto",
         "reasons": [],
         "warp_status": "ok"
@@ -2744,7 +2743,7 @@
     {
       "wbic": "1862100",
       "before": {
-        "gate_iou": 0.462462,
+        "gate_iou": 0.463069,
         "qa_status": "needs_review",
         "reasons": [
           "iou_below_threshold"
@@ -2752,7 +2751,7 @@
         "warp_status": "ok"
       },
       "after": {
-        "gate_iou": 0.463069,
+        "gate_iou": 0.462462,
         "qa_status": "needs_review",
         "reasons": [
           "iou_below_threshold"
@@ -2763,13 +2762,13 @@
     {
       "wbic": "1881900",
       "before": {
-        "gate_iou": 0.925525,
+        "gate_iou": 0.92559,
         "qa_status": "auto",
         "reasons": [],
         "warp_status": "ok"
       },
       "after": {
-        "gate_iou": 0.92559,
+        "gate_iou": 0.925525,
         "qa_status": "auto",
         "reasons": [],
         "warp_status": "ok"
@@ -2778,13 +2777,13 @@
     {
       "wbic": "2323000",
       "before": {
-        "gate_iou": 0.770413,
+        "gate_iou": 0.771727,
         "qa_status": "auto",
         "reasons": [],
         "warp_status": "ok"
       },
       "after": {
-        "gate_iou": 0.771727,
+        "gate_iou": 0.770413,
         "qa_status": "auto",
         "reasons": [],
         "warp_status": "ok"
@@ -2793,7 +2792,7 @@
     {
       "wbic": "2331600",
       "before": {
-        "gate_iou": 0.0,
+        "gate_iou": 0.472729,
         "qa_status": "needs_review",
         "reasons": [
           "iou_below_threshold",
@@ -2829,7 +2828,7 @@
     {
       "wbic": "2133200",
       "before": {
-        "gate_iou": 0.0,
+        "gate_iou": 0.480904,
         "qa_status": "needs_review",
         "reasons": [
           "iou_below_threshold",
@@ -2838,7 +2837,7 @@
         "warp_status": "ok"
       },
       "after": {
-        "gate_iou": 0.480904,
+        "gate_iou": 0.481164,
         "qa_status": "needs_review",
         "reasons": [
           "iou_below_threshold",
@@ -2850,13 +2849,13 @@
     {
       "wbic": "2465600",
       "before": {
-        "gate_iou": 0.825552,
+        "gate_iou": 0.825731,
         "qa_status": "auto",
         "reasons": [],
         "warp_status": "ok"
       },
       "after": {
-        "gate_iou": 0.825731,
+        "gate_iou": 0.825552,
         "qa_status": "auto",
         "reasons": [],
         "warp_status": "ok"
@@ -2865,13 +2864,13 @@
     {
       "wbic": "0139500",
       "before": {
-        "gate_iou": 0.899715,
+        "gate_iou": 0.899758,
         "qa_status": "auto",
         "reasons": [],
         "warp_status": "ok"
       },
       "after": {
-        "gate_iou": 0.899758,
+        "gate_iou": 0.899715,
         "qa_status": "auto",
         "reasons": [],
         "warp_status": "ok"
@@ -2880,7 +2879,7 @@
     {
       "wbic": "2290500",
       "before": {
-        "gate_iou": 0.105852,
+        "gate_iou": 0.10241,
         "qa_status": "needs_review",
         "reasons": [
           "flowage",
@@ -2890,10 +2889,9 @@
         "warp_status": "ok"
       },
       "after": {
-        "gate_iou": 0.10241,
+        "gate_iou": 0.105852,
         "qa_status": "needs_review",
         "reasons": [
-          "flowage",
           "iou_below_threshold",
           "multi_sheet"
         ],
@@ -2948,13 +2946,13 @@
     {
       "wbic": "0146400",
       "before": {
-        "gate_iou": 0.884054,
+        "gate_iou": 0.884121,
         "qa_status": "auto",
         "reasons": [],
         "warp_status": "ok"
       },
       "after": {
-        "gate_iou": 0.884121,
+        "gate_iou": 0.884054,
         "qa_status": "auto",
         "reasons": [],
         "warp_status": "ok"
@@ -2975,7 +2973,6 @@
         "gate_iou": null,
         "qa_status": "needs_review",
         "reasons": [
-          "flowage",
           "shoreline_not_found"
         ],
         "warp_status": "not_run"
@@ -2999,13 +2996,13 @@
     {
       "wbic": "2650900",
       "before": {
-        "gate_iou": 0.805949,
+        "gate_iou": 0.806065,
         "qa_status": "auto",
         "reasons": [],
         "warp_status": "ok"
       },
       "after": {
-        "gate_iou": 0.806065,
+        "gate_iou": 0.805949,
         "qa_status": "auto",
         "reasons": [],
         "warp_status": "ok"
@@ -3059,7 +3056,7 @@
     {
       "wbic": "0848800",
       "before": {
-        "gate_iou": 0.715888,
+        "gate_iou": 0.725515,
         "qa_status": "needs_review",
         "reasons": [
           "iou_below_threshold"
@@ -3067,7 +3064,7 @@
         "warp_status": "ok"
       },
       "after": {
-        "gate_iou": 0.725515,
+        "gate_iou": 0.725572,
         "qa_status": "needs_review",
         "reasons": [
           "iou_below_threshold"
@@ -3078,7 +3075,7 @@
     {
       "wbic": "1599600",
       "before": {
-        "gate_iou": 0.411346,
+        "gate_iou": 0.411415,
         "qa_status": "needs_review",
         "reasons": [
           "iou_below_threshold"
@@ -3086,7 +3083,7 @@
         "warp_status": "ok"
       },
       "after": {
-        "gate_iou": 0.411415,
+        "gate_iou": 0.411346,
         "qa_status": "needs_review",
         "reasons": [
           "iou_below_threshold"
@@ -3097,7 +3094,7 @@
     {
       "wbic": "2113300",
       "before": {
-        "gate_iou": 0.0,
+        "gate_iou": 0.68399,
         "qa_status": "needs_review",
         "reasons": [
           "iou_below_threshold",
@@ -3106,7 +3103,7 @@
         "warp_status": "ok"
       },
       "after": {
-        "gate_iou": 0.68399,
+        "gate_iou": 0.684194,
         "qa_status": "needs_review",
         "reasons": [
           "iou_below_threshold",
@@ -3133,7 +3130,7 @@
     {
       "wbic": "0158600",
       "before": {
-        "gate_iou": 0.380405,
+        "gate_iou": 0.381039,
         "qa_status": "needs_review",
         "reasons": [
           "iou_below_threshold"
@@ -3141,7 +3138,7 @@
         "warp_status": "ok"
       },
       "after": {
-        "gate_iou": 0.381039,
+        "gate_iou": 0.380405,
         "qa_status": "needs_review",
         "reasons": [
           "iou_below_threshold"
@@ -3152,13 +3149,13 @@
     {
       "wbic": "1538600",
       "before": {
-        "gate_iou": 0.85971,
+        "gate_iou": 0.860413,
         "qa_status": "auto",
         "reasons": [],
         "warp_status": "ok"
       },
       "after": {
-        "gate_iou": 0.860413,
+        "gate_iou": 0.85971,
         "qa_status": "auto",
         "reasons": [],
         "warp_status": "ok"
@@ -3167,7 +3164,7 @@
     {
       "wbic": "0294500",
       "before": {
-        "gate_iou": 0.508721,
+        "gate_iou": 0.50904,
         "qa_status": "needs_review",
         "reasons": [
           "flowage",
@@ -3176,10 +3173,9 @@
         "warp_status": "ok"
       },
       "after": {
-        "gate_iou": 0.50904,
+        "gate_iou": 0.508721,
         "qa_status": "needs_review",
         "reasons": [
-          "flowage",
           "iou_below_threshold"
         ],
         "warp_status": "ok"
@@ -3203,13 +3199,13 @@
     {
       "wbic": "0008300",
       "before": {
-        "gate_iou": 0.950073,
+        "gate_iou": 0.950435,
         "qa_status": "auto",
         "reasons": [],
         "warp_status": "ok"
       },
       "after": {
-        "gate_iou": 0.950435,
+        "gate_iou": 0.950073,
         "qa_status": "auto",
         "reasons": [],
         "warp_status": "ok"
@@ -3233,7 +3229,7 @@
     {
       "wbic": "0838300",
       "before": {
-        "gate_iou": 0.446197,
+        "gate_iou": 0.446397,
         "qa_status": "needs_review",
         "reasons": [
           "flowage",
@@ -3242,10 +3238,9 @@
         "warp_status": "ok"
       },
       "after": {
-        "gate_iou": 0.446397,
+        "gate_iou": 0.446197,
         "qa_status": "needs_review",
         "reasons": [
-          "flowage",
           "iou_below_threshold"
         ],
         "warp_status": "ok"
@@ -3254,13 +3249,13 @@
     {
       "wbic": "2046300",
       "before": {
-        "gate_iou": 0.904849,
+        "gate_iou": 0.904918,
         "qa_status": "auto",
         "reasons": [],
         "warp_status": "ok"
       },
       "after": {
-        "gate_iou": 0.904918,
+        "gate_iou": 0.904849,
         "qa_status": "auto",
         "reasons": [],
         "warp_status": "ok"
@@ -3269,13 +3264,13 @@
     {
       "wbic": "1522900",
       "before": {
-        "gate_iou": 0.865205,
+        "gate_iou": 0.865309,
         "qa_status": "auto",
         "reasons": [],
         "warp_status": "ok"
       },
       "after": {
-        "gate_iou": 0.865309,
+        "gate_iou": 0.865205,
         "qa_status": "auto",
         "reasons": [],
         "warp_status": "ok"
@@ -3314,7 +3309,7 @@
     {
       "wbic": "1630700",
       "before": {
-        "gate_iou": 0.597319,
+        "gate_iou": 0.601159,
         "qa_status": "needs_review",
         "reasons": [
           "iou_below_threshold"
@@ -3322,7 +3317,7 @@
         "warp_status": "ok"
       },
       "after": {
-        "gate_iou": 0.601159,
+        "gate_iou": 0.597319,
         "qa_status": "needs_review",
         "reasons": [
           "iou_below_threshold"

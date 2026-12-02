@@ -20,8 +20,7 @@ nodata. The IoU score does not require GDAL.
 
 IoU under the default threshold (see ``constants.DEFAULT_IOU_THRESHOLD``), a map
 shared by more than one WBIC, a multi-sheet lake whose sheets do not all clear
-the gate, several pages whose stitch could not be validated, or a flowage
-(HYDROTYPE 707, or "flowage" in the name) is written to
+the gate, or several pages whose stitch could not be validated is written to
 ``georef/review_queue.json``. The publish gate for a lake is
 ``min(per-sheet gate_iou)``; partial sheets use ``min(registration IoU,
 full_hydro IoU)``. A stitched ``combined_iou`` is recorded for diagnostics.
@@ -34,8 +33,7 @@ hydro polygon keeps the ``multi_sheet`` queue. Pages a reviewer marked as
 parts of one lake stay in that minimum instead of being dropped and scored as
 missing; a marked page with no shoreline is still missing. Reviewed control
 points rescore only a sheet within 0.10 under the gate, and only when the
-measured affine overlap rises without stretching past the anisotropy cap. A flowage is queued even when
-its hydro polygon is missing. One registration failure is queued for that lake
+measured affine overlap rises without stretching past the anisotropy cap. One registration failure is queued for that lake
 and the rest of the batch still runs.
 """
 
@@ -54,7 +52,7 @@ from fishy_pipeline.states.wi.constants import (  # re-exported for CLI defaults
     DEFAULT_IOU_THRESHOLD,
     NEAR_GATE_IOU,
 )
-from fishy_pipeline.states.wi.hydro import FLOWAGE_HYDROTYPE, HydroWaterbody, load_hydro_polygons
+from fishy_pipeline.states.wi.hydro import HydroWaterbody, load_hydro_polygons
 from fishy_pipeline.states.wi.manifest import read_manifest
 from fishy_pipeline.states.wi.pngutil import RasterImage, read_png
 from fishy_pipeline.states.wi.register import (
@@ -99,7 +97,6 @@ REPO_ROOT = Path(__file__).resolve().parents[4]
 DEFAULT_WORK = REPO_ROOT / "pipeline" / "work" / "wi"
 WI_CRS = "EPSG:3071"
 _REASON_ORDER = (
-    "flowage",
     "shared_sheet",
     "iou_below_threshold",
     "multi_sheet",
@@ -108,16 +105,6 @@ _REASON_ORDER = (
     "warp_failed",
     "degenerate_gcps",
 )
-
-
-def is_flowage(hydrotype: int | None, *names: str | None) -> bool:
-    """Reservoir/flowage waterbodies always need a human check."""
-    if hydrotype == FLOWAGE_HYDROTYPE:
-        return True
-    for name in names:
-        if name and "flowage" in name.casefold():
-            return True
-    return False
 
 
 def gdal_translate_gcp_args(
@@ -352,16 +339,6 @@ def _entry_waterbody_name(entry: dict, water: HydroWaterbody | None) -> str | No
     return str(name) if name else None
 
 
-def _entry_is_flowage(entry: dict, water: HydroWaterbody | None) -> bool:
-    hydro = entry.get("hydro") or {}
-    return is_flowage(
-        _entry_hydrotype(entry, water),
-        None if water is None else water.waterbody_name,
-        entry.get("name"),
-        hydro.get("waterbody_name"),
-    )
-
-
 def _resolve_raster(entry: dict, manifest_path: Path) -> Path | None:
     raw = entry.get("raster_path")
     if not raw:
@@ -461,27 +438,9 @@ def _georeference_entry(
     water = polygons.get(wbic)
     shared_sheet = map_key in shared_map_keys
     multi_sheet = _entry_is_multi(entry, multi_wbics, wbic)
-    flowage = _entry_is_flowage(entry, water)
     hydrotype = _entry_hydrotype(entry, water)
     waterbody_name = _entry_waterbody_name(entry, water)
     if water is None:
-        if flowage:
-            return _unscored(
-                base,
-                reasons=_reasons(
-                    flowage=True,
-                    shared_sheet=shared_sheet,
-                    low_iou=False,
-                    multi_sheet=multi_sheet,
-                    shoreline_found=None,
-                    registration_error=False,
-                    warp_failed=False,
-                ),
-                hydrotype=hydrotype,
-                waterbody_name=waterbody_name,
-                multi_sheet=multi_sheet,
-                flowage=True,
-            )
         return {
             **base,
             "qa_status": "skipped",
@@ -531,7 +490,6 @@ def _georeference_entry(
         return _unscored(
             base,
             reasons=_reasons(
-                flowage=flowage,
                 shared_sheet=shared_sheet,
                 low_iou=False,
                 multi_sheet=multi_sheet,
@@ -542,7 +500,6 @@ def _georeference_entry(
             hydrotype=hydrotype,
             waterbody_name=waterbody_name,
             multi_sheet=multi_sheet,
-            flowage=flowage,
             error=page_error,
         )
 
@@ -627,7 +584,6 @@ def _georeference_entry(
         elif status == "failed" and warp_status != "failed":
             warp_status, warp_error = status, error
     reasons = _reasons(
-        flowage=flowage,
         shared_sheet=shared_sheet,
         low_iou=low_iou,
         multi_sheet=multi_sheet,
@@ -662,7 +618,6 @@ def _georeference_entry(
         "hydrotype": hydrotype,
         "waterbody_name": waterbody_name,
         "multi_sheet": multi_sheet or len(public_sheets) > 1,
-        "flowage": flowage,
         "warp_source": "reviewed" if reviewed_warp else "auto",
         "_sheet_rings": sheet_rings,
         "paths": {
@@ -692,7 +647,6 @@ def _georeference_reviewed(
     work_dir: Path,
     manifest_path: Path,
     raster: Path,
-    flowage: bool,
     shared_sheet: bool,
     multi_sheet: bool,
     iou_threshold: float,
@@ -734,7 +688,6 @@ def _georeference_reviewed(
         return _unscored(
             base,
             reasons=_reasons(
-                flowage=flowage,
                 shared_sheet=shared_sheet,
                 low_iou=False,
                 multi_sheet=multi_sheet,
@@ -746,7 +699,6 @@ def _georeference_reviewed(
             hydrotype=hydrotype,
             waterbody_name=waterbody_name,
             multi_sheet=multi_sheet,
-            flowage=flowage,
             error=message,
         )
     gcp_dicts = [gcp.as_dict() for gcp in registration.gcps]
@@ -785,7 +737,6 @@ def _georeference_reviewed(
         affine=registration.affine.as_dict(),
     )
     reasons = _reasons(
-        flowage=flowage,
         shared_sheet=shared_sheet,
         low_iou=low_iou,
         multi_sheet=multi_sheet,
@@ -806,7 +757,6 @@ def _georeference_reviewed(
         "hydrotype": hydrotype,
         "waterbody_name": waterbody_name,
         "multi_sheet": multi_sheet,
-        "flowage": flowage,
         "warp_source": "reviewed",
         "paths": {
             "gcps": str(gcp_path),
@@ -2328,7 +2278,6 @@ def _unscored(
     hydrotype: int | None,
     waterbody_name: str | None,
     multi_sheet: bool,
-    flowage: bool,
     error: str | None = None,
 ) -> dict:
     item = {
@@ -2339,7 +2288,6 @@ def _unscored(
         "hydrotype": hydrotype,
         "waterbody_name": waterbody_name,
         "multi_sheet": multi_sheet,
-        "flowage": flowage,
         "warp": {"tool": "gdalwarp", "status": "not_run"},
     }
     if error:
@@ -2349,7 +2297,6 @@ def _unscored(
 
 def _reasons(
     *,
-    flowage: bool,
     shared_sheet: bool,
     low_iou: bool,
     multi_sheet: bool,
@@ -2360,8 +2307,6 @@ def _reasons(
     degenerate_gcps: bool = False,
 ) -> list[str]:
     found = []
-    if flowage:
-        found.append("flowage")
     if shared_sheet:
         found.append("shared_sheet")
     if registration_error:
