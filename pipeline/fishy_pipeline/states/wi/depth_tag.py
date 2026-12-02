@@ -349,6 +349,7 @@ def join_open_strokes(
         links[(right, right_end)] = (left, left_end)
         used.add((left, left_end))
         used.add((right, right_end))
+    forbidden_merge = _forbidden_join_components(open_ids, candidates, depth_sets)
     consumed: set[int] = set()
     output: list[Line | None] = [None] * len(lines)
 
@@ -357,6 +358,8 @@ def join_open_strokes(
             return
         merged, members = _walk_joined(lines, links, index)
         if len(members) == 1 and not merged.closed:
+            return
+        if members & forbidden_merge:
             return
         depths = set().union(*(depth_sets[member] for member in members))
         if len(depths) > 1:
@@ -392,6 +395,44 @@ def join_open_strokes(
             continue
         result.append(output[index] if output[index] is not None else line)
     return result
+
+
+def _forbidden_join_components(
+    open_ids: list[int],
+    candidates: list[tuple[float, float, int, int, int, int]],
+    depth_sets: list[frozenset[int]],
+) -> set[int]:
+    """Stroke indices that must not merge: the join graph would bridge two labeled depths."""
+    parent = {index: index for index in open_ids}
+    nodes = set(open_ids)
+
+    def find(index: int) -> int:
+        root = index
+        while parent[root] != root:
+            parent[root] = parent[parent[root]]
+            root = parent[root]
+        return root
+
+    def union(left: int, right: int) -> None:
+        if left not in parent or right not in parent:
+            return
+        root_left = find(left)
+        root_right = find(right)
+        if root_left != root_right:
+            parent[root_right] = root_left
+
+    for _gap, _angle, left, _left_end, right, _right_end in candidates:
+        if left in nodes and right in nodes and left != right:
+            union(left, right)
+    groups: dict[int, set[int]] = {}
+    for index in open_ids:
+        groups.setdefault(find(index), set()).add(index)
+    forbidden: set[int] = set()
+    for members in groups.values():
+        label_depths = set().union(*(depth_sets[member] for member in members))
+        if len(label_depths) > 1:
+            forbidden.update(members)
+    return forbidden
 
 
 def _joinable_depth(left: frozenset[int], right: frozenset[int]) -> bool:
@@ -556,7 +597,11 @@ def assign_depths(
     snapped_depths = [depth for depths in snapped.values() for depth, _conf in depths]
     label_depths = [int(label.depth_ft) for label in labels if label.depth_ft is not None]
     if snapped_depths:
-        interval = infer_interval(label_depths) or infer_interval(snapped_depths)
+        interval = infer_interval(label_depths)
+        if interval is None:
+            interval = infer_interval(snapped_depths)
+    elif interval_ft is not None and interval_ft > 0:
+        interval = int(interval_ft)
     else:
         interval = None
     if interval is not None:
@@ -564,9 +609,6 @@ def assign_depths(
             index: [(depth, conf) for depth, conf in depths if depth % interval == 0]
             for index, depths in snapped.items()
         }
-        interval = infer_interval([depth for depths in snapped.values() for depth, _conf in depths]) or interval
-    elif interval_ft is not None and interval_ft > 0:
-        interval = int(interval_ft)
 
     indexed: list[tuple[int, Line]] = []
     unassigned = 0
@@ -581,6 +623,8 @@ def assign_depths(
         indexed.append((index, line))
 
     reasons: list[str] = []
+    if unassigned:
+        reasons.append("unassigned_fragment")
 
     closed = [(index, line) for index, line in indexed if line.closed]
     basin: list[tuple[int, Line]] = []
@@ -599,24 +643,10 @@ def assign_depths(
     for index, line in indexed:
         if line.closed:
             continue
-        pairs = snapped.get(index, [])
-        distinct = sorted({int(depth) for depth, _confidence in pairs})
-        if len(distinct) > 1:
-            for depth in distinct:
-                subset = [(d, c) for d, c in pairs if int(d) == depth]
-                features.append(
-                    _tag_open(
-                        line,
-                        subset,
-                        interval=interval,
-                        max_depth_ft=max_depth_ft,
-                    )
-                )
-            continue
         features.append(
             _tag_open(
                 line,
-                pairs,
+                snapped.get(index, []),
                 interval=interval,
                 max_depth_ft=max_depth_ft,
             )
@@ -896,8 +926,14 @@ def _label_summary(pairs: list[tuple[int, float]]) -> tuple[int, float, bool] | 
     depth, confidences = ranked[0]
     conflict = False
     if len(ranked) > 1:
-        second_count = len(ranked[1][1])
-        if second_count >= 2 and second_count >= LABEL_CONFLICT_RATIO * len(confidences):
+        second_depth, second_confs = ranked[1]
+        second_count = len(second_confs)
+        if second_depth != depth:
+            if second_count >= 2:
+                conflict = True
+            elif second_count == 1 and second_confs[0] >= 0.5:
+                conflict = True
+        elif second_count >= 2 and second_count >= LABEL_CONFLICT_RATIO * len(confidences):
             conflict = True
     mean_conf = sum(confidences) / len(confidences)
     return depth, mean_conf, conflict

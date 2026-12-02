@@ -3326,13 +3326,15 @@
     "0980900": {
       "before_unassigned": 219,
       "after_unassigned": 217,
-      "qa_status": "auto",
-      "reasons": [],
+      "qa_status": "needs_review",
+      "reasons": [
+        "unassigned_fragment",
+        "recorded_depth_missing"
+      ],
       "depths_ft": [
         0,
         5,
         10,
-        15,
         20,
         25,
         30,
@@ -3346,6 +3348,7 @@
       "after_unassigned": 712,
       "qa_status": "needs_review",
       "reasons": [
+        "unassigned_fragment",
         "recorded_depth_missing"
       ],
       "depths_ft": [

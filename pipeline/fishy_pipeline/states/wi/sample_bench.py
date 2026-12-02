@@ -548,9 +548,14 @@ def contour_row_from_item(item: dict, *, before_unassigned: int) -> dict:
     depths = item.get("depths_ft")
     if not isinstance(depths, list):
         depths = []
+    if "unassigned_count" not in item:
+        raise ValueError("contour item missing unassigned_count")
+    unassigned = item["unassigned_count"]
+    if not isinstance(unassigned, int) or unassigned < 0:
+        raise ValueError("contour item unassigned_count must be a non-negative int")
     return {
         "before_unassigned": int(before_unassigned),
-        "after_unassigned": int(item.get("unassigned_count") or 0),
+        "after_unassigned": int(unassigned),
         "qa_status": str(item.get("qa_status") or "needs_review"),
         "reasons": list(item.get("reasons") or []),
         "depths_ft": sorted(int(depth) for depth in depths),
@@ -923,6 +928,17 @@ def _cmd_contours(args: argparse.Namespace) -> None:
             dpi=args.dpi,
             force=args.force,
         )
+
+    manifest_path = work_dir / "sample-9288-manifest.json"
+    wanted = set(wbics)
+    entries = [
+        entry
+        for entry in build_manifest_entries(fixture, sources_dir=sources_dir, work_dir=work_dir)
+        if entry["wbic"] in wanted
+    ]
+    if len(entries) != len(wbics):
+        raise SystemExit(f"manifest missing contour bench wbics (have {len(entries)}, want {len(wbics)})")
+    manifest_path.write_text(json.dumps({"entries": entries}, indent=2) + "\n", encoding="utf-8")
 
     if args.georef_results is not None:
         georef_body = json.loads(args.georef_results.read_text(encoding="utf-8"))

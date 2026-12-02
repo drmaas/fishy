@@ -3301,16 +3301,28 @@ class Sample9288FixtureTest(unittest.TestCase):
         self.assertIn("min", self.body["gate"])
 
     def test_traced_counts_are_the_baseline_joiner(self):
-        # The earlier drop to 171 and 613 came from joins that treated a missing
-        # label as agreement. The committed counts are the baseline ones, so a
-        # contour qa_status that moved would mean the joiner changed again.
+        # Pinned to the honest sample-bench contours run recorded in this fixture.
         contours = {key: entry for key, entry in self.body["contours"].items() if key != "note"}
-        self.assertTrue(contours)
-        for wbic, entry in contours.items():
-            self.assertLessEqual(entry["after_unassigned"], entry["before_unassigned"], wbic)
-            self.assertEqual(entry["depths_ft"], sorted(entry["depths_ft"]), wbic)
-            self.assertEqual(entry["depths_ft"][0], 0, wbic)
-            self.assertIn(entry["qa_status"], {"auto", "needs_review"}, wbic)
+        self.assertEqual(
+            contours["0980900"],
+            {
+                "before_unassigned": 219,
+                "after_unassigned": 217,
+                "qa_status": "needs_review",
+                "reasons": ["unassigned_fragment", "recorded_depth_missing"],
+                "depths_ft": [0, 5, 10, 20, 25, 30, 35, 40, 45],
+            },
+        )
+        self.assertEqual(
+            contours["2323000"],
+            {
+                "before_unassigned": 714,
+                "after_unassigned": 712,
+                "qa_status": "needs_review",
+                "reasons": ["unassigned_fragment", "recorded_depth_missing"],
+                "depths_ft": [0, 10, 20, 30],
+            },
+        )
 
 
 def _mask_polyline(mask: bytearray, width: int, ring: list[tuple[int, int]], *, close: bool) -> None:

@@ -66,6 +66,7 @@ def expected_contour_publish_state(
     wbic: str,
     georef_item: dict,
     contour_geojson: Path,
+    unassigned_count: int,
 ) -> tuple[bool, str, list[str]]:
     """Derive publishable/qa from georef, labels, and the traced GeoJSON on disk."""
     if not contour_geojson.is_file():
@@ -82,6 +83,7 @@ def expected_contour_publish_state(
         georef_qa_status=georef_item.get("qa_status"),
         georef_reasons=list(georef_item.get("reasons") or []),
         warp_source=georef_item.get("warp_source"),
+        unassigned_count=unassigned_count,
     )
     geo = json.loads(contour_geojson.read_text(encoding="utf-8"))
     file_qa = geo.get("qa_status")
@@ -123,10 +125,16 @@ def verify_contour_item(item: dict, georef_item: dict | None) -> tuple[bool, str
     path = item.get("path")
     if not path:
         raise ValueError(f"contour path missing for {wbic}/{map_key}")
+    if "unassigned_count" not in item:
+        raise ValueError(f"contour row missing unassigned_count for {wbic}/{map_key}")
+    unassigned_count = item["unassigned_count"]
+    if not isinstance(unassigned_count, int) or unassigned_count < 0:
+        raise ValueError(f"contour unassigned_count must be a non-negative int for {wbic}/{map_key}")
     expected_pub, expected_qa, reasons = expected_contour_publish_state(
         wbic=wbic,
         georef_item=georef_item,
         contour_geojson=Path(str(path)),
+        unassigned_count=unassigned_count,
     )
 
     stored_pub = bool(item.get("publishable"))

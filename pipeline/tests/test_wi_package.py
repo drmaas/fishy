@@ -172,6 +172,7 @@ class WiPackageTest(unittest.TestCase):
                                 "publishable": True,
                                 "qa_status": "auto",
                                 "depths_ft": [10],
+                                "unassigned_count": 0,
                                 "path": str(good_path),
                             },
                             {
@@ -286,6 +287,7 @@ class WiPackageTest(unittest.TestCase):
                                 "publishable": True,
                                 "qa_status": "auto",
                                 "depths_ft": [5],
+                                "unassigned_count": 0,
                                 "path": str(geo_path),
                             }
                         ]
