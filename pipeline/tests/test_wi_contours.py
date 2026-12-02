@@ -74,6 +74,80 @@ class IntervalTest(unittest.TestCase):
 
 
 class AssignDepthTest(unittest.TestCase):
+    def test_interval_stays_on_recorded_labels_when_only_one_snaps(self):
+        outer = Line(coords=_box(10, 10, 90, 90), closed=True)
+        inner = Line(coords=_box(30, 30, 70, 70), closed=True)
+        assignment = assign_depths(
+            [outer, inner],
+            [
+                Label(x=10, y=50, depth_ft=5, confidence=0.9),
+                Label(x=50, y=32, depth_ft=10, confidence=0.9),
+                Label(x=200, y=50, depth_ft=15, confidence=0.9),
+            ],
+            _shore(),
+            max_depth_ft=40,
+            snap_m=5,
+            join_gap_m=0,
+        )
+        self.assertEqual(assignment.interval_ft, 5)
+        inner_tag = next(line for line in assignment.features if line.closed and line.depth_ft == 10)
+        self.assertFalse(inner_tag.needs_review)
+        self.assertNotIn(20, _depths(assignment))
+
+    def test_open_stroke_label_conflict_matches_closed_rings(self):
+        stroke = Line(coords=((0, 50), (120, 50)), closed=False)
+        conflict = assign_depths(
+            [stroke],
+            [
+                Label(x=30, y=50, depth_ft=10, confidence=0.9),
+                Label(x=35, y=50, depth_ft=10, confidence=0.9),
+                Label(x=90, y=50, depth_ft=20, confidence=0.9),
+                Label(x=95, y=50, depth_ft=20, confidence=0.9),
+            ],
+            _shore(),
+            max_depth_ft=40,
+            snap_m=60,
+            join_gap_m=0,
+        )
+        open_tags = [line for line in conflict.features if not line.closed and line.source == "label"]
+        self.assertEqual(len(open_tags), 1)
+        self.assertTrue(open_tags[0].needs_review)
+        self.assertEqual(open_tags[0].reason, "label_conflict")
+        self.assertEqual(len([line for line in conflict.features if line.source == "label"]), 1)
+
+        stray = assign_depths(
+            [stroke],
+            [
+                Label(x=20, y=50, depth_ft=10, confidence=0.9),
+                Label(x=40, y=50, depth_ft=10, confidence=0.9),
+                Label(x=60, y=50, depth_ft=10, confidence=0.9),
+                Label(x=80, y=50, depth_ft=15, confidence=0.9),
+            ],
+            _shore(),
+            max_depth_ft=40,
+            snap_m=60,
+            join_gap_m=0,
+        )
+        stray_tag = next(line for line in stray.features if not line.closed and line.source == "label")
+        self.assertTrue(stray_tag.needs_review)
+        self.assertEqual(stray_tag.reason, "label_conflict")
+
+    def test_interval_follows_recorded_labels_not_only_snapped_lines(self):
+        # Only the 5 ft label snaps; 15 ft is still on the sheet and sets the interval.
+        ring = Line(coords=_box(10, 10, 90, 90), closed=True)
+        assignment = assign_depths(
+            [ring],
+            [
+                Label(x=10, y=50, depth_ft=5, confidence=0.9),
+                Label(x=80, y=50, depth_ft=15, confidence=0.9),
+            ],
+            _shore(),
+            max_depth_ft=20,
+            snap_m=5,
+            join_gap_m=0,
+        )
+        self.assertEqual(assignment.interval_ft, 5)
+
     def test_nested_labels_step_in_from_the_shore(self):
         outer = Line(coords=_box(10, 10, 90, 90), closed=True)
         inner = Line(coords=_box(30, 30, 70, 70), closed=True)
@@ -864,7 +938,7 @@ class StrokeJoinTest(unittest.TestCase):
         self.assertEqual(tagged[0].depth_ft, 10)
         self.assertFalse(tagged[0].closed)
         self.assertGreater(len(tagged[0].coords), 4)
-        unlabeled_partner = join_open_strokes(
+        labeled_partner = join_open_strokes(
             [left, right],
             [Label(x=40, y=50, depth_ft=10, confidence=0.9)],
             _shore(),
@@ -872,7 +946,81 @@ class StrokeJoinTest(unittest.TestCase):
             max_angle_deg=JOIN_MAX_ANGLE_DEG,
             snap_m=5,
         )
-        self.assertEqual(len(unlabeled_partner), 2)
+        self.assertEqual(len(labeled_partner), 1)
+        self.assertFalse(labeled_partner[0].closed)
+
+    def test_unlabeled_bridge_between_two_depths_never_inherits_a_depth(self):
+        ten = Line(coords=((0, 50), (20, 50)), closed=False)
+        middle_short = Line(coords=((22, 50), (28, 50)), closed=False)
+        middle_long = Line(coords=((22, 50), (202, 50)), closed=False)
+        twenty = Line(coords=((40, 50), (60, 50)), closed=False)
+        labels = [
+            Label(x=10, y=50, depth_ft=10, confidence=0.9),
+            Label(x=50, y=50, depth_ft=20, confidence=0.9),
+        ]
+        for middle in (middle_short, middle_long):
+            with self.subTest(middle="long" if middle is middle_long else "short"):
+                joined = join_open_strokes(
+                    [ten, middle, twenty],
+                    labels,
+                    _shore(),
+                    max_gap_m=15,
+                    max_angle_deg=JOIN_MAX_ANGLE_DEG,
+                    snap_m=5,
+                )
+                self.assertEqual(len(joined), 3)
+                assignment = assign_depths(
+                    [ten, middle, twenty],
+                    labels,
+                    _shore(),
+                    max_depth_ft=40,
+                    snap_m=5,
+                    join_gap_m=15,
+                )
+                for line in assignment.features:
+                    if not line.closed and line.coords == middle.coords:
+                        self.assertIsNone(line.depth_ft)
+
+    def test_long_unassigned_open_stroke_blocks_publish(self):
+        from fishy_pipeline.states.wi.publish import publish_gate
+
+        unlabeled = Line(coords=((0, 50), (80, 50)), closed=False)
+        assignment = assign_depths(
+            [unlabeled],
+            [],
+            _shore(),
+            max_depth_ft=40,
+            snap_m=5,
+            join_gap_m=0,
+        )
+        self.assertEqual(assignment.unassigned_count, 1)
+        self.assertIn("unassigned_fragment", assignment.reasons)
+        with patch(
+            "fishy_pipeline.states.wi.publish.load_recorded_labels",
+            return_value={"unit": "ft", "labels": [{"value": 10, "pixel": [0, 0], "confidence": 1}]},
+        ):
+            ok, status, reasons = publish_gate(
+                wbic="0417300",
+                iou=0.95,
+                depths_ft=[10],
+                georef_qa_status="auto",
+                georef_reasons=[],
+                unassigned_count=assignment.unassigned_count,
+            )
+        self.assertFalse(ok)
+        self.assertEqual(status, "needs_review")
+        self.assertIn("unassigned_fragment", reasons)
+
+    def test_label_tie_breaks_on_the_closer_line(self):
+        from fishy_pipeline.states.wi.depth_tag import _snap_labels
+
+        near = Line(coords=((0, 50), (100, 50)), closed=False)
+        far = Line(coords=((0, 52), (100, 52)), closed=False)
+        labels = [Label(x=50, y=50.008, depth_ft=10, confidence=0.9)]
+        snapped = _snap_labels([near, far], labels, snap_m=5)
+        self.assertEqual(len(snapped), 1)
+        index = next(iter(snapped))
+        self.assertEqual(index, 0)
 
     def test_a_corner_and_a_depth_conflict_stay_apart(self):
         east = Line(coords=((20, 50), (40, 50)), closed=False)
@@ -925,7 +1073,7 @@ class StrokeJoinTest(unittest.TestCase):
             snap_m=5,
             join_gap_m=20,
         )
-        self.assertEqual(len(join_open_strokes(
+        split_depths = join_open_strokes(
             [ten, middle, twenty],
             [
                 Label(x=20, y=50, depth_ft=10, confidence=0.9),
@@ -935,9 +1083,13 @@ class StrokeJoinTest(unittest.TestCase):
             max_gap_m=20,
             max_angle_deg=JOIN_MAX_ANGLE_DEG,
             snap_m=5,
-        )), 3)
+        )
+        self.assertEqual(len(split_depths), 3)
         depths = _depths(chain)
         self.assertEqual(depths, [10, 20])
+        for line in chain.features:
+            if line.coords == middle.coords:
+                self.assertIsNone(line.depth_ft)
         self.assertNotIn("propagated", [line.source for line in chain.features])
         outer = Line(coords=_box(5, 5, 95, 95), closed=True)
         labeled = Line(coords=_box(18, 18, 82, 82), closed=True)

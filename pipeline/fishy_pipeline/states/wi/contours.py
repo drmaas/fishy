@@ -311,6 +311,7 @@ def _merge_sheet_traces(base: dict, pieces: list[dict], *, out_dir: Path, entry:
     depths = sorted({int(feature.depth_ft) for feature in features if feature.depth_ft is not None})
     emitted = [feature for feature in features if feature.depth_ft is not None and feature.source != "hydro"]
     iou = base.get("iou")
+    unassigned_total = sum(int(piece.get("unassigned_count") or 0) for piece in pieces)
     publishable, qa_status, gate_reasons = publish_gate(
         wbic=str(base["wbic"]),
         iou=iou if isinstance(iou, (int, float)) else None,
@@ -318,6 +319,7 @@ def _merge_sheet_traces(base: dict, pieces: list[dict], *, out_dir: Path, entry:
         georef_qa_status=base.get("georef_qa_status"),
         georef_reasons=base.get("georef_reasons"),
         warp_source=base.get("warp_source"),
+        unassigned_count=unassigned_total,
     )
     for reason in gate_reasons:
         if reason not in reasons:
@@ -465,6 +467,7 @@ def _trace_sheet(
             georef_qa_status=base.get("georef_qa_status"),
             georef_reasons=base.get("georef_reasons"),
             warp_source=base.get("warp_source"),
+            unassigned_count=assignment.unassigned_count,
         )
         reasons = list(dict.fromkeys(reasons + gate_reasons))
         if not emitted:

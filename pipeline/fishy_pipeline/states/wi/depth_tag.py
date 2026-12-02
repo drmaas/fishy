@@ -27,6 +27,8 @@ SECTION_SHORE_FRACTION = 0.04
 ISLAND_LAND_FRACTION = 0.35
 # A second depth is a conflict when it is at least half the winning count and not a single stray.
 LABEL_CONFLICT_RATIO = 0.5
+# Two lines within this distance of a label are tied. Otherwise the nearer line wins.
+LABEL_TIE_M = 0.01
 INSIDE_FRACTION = 0.5
 # A printed break (a numeral, a tick, or a section stroke) is a few pixels on
 # the sheet. 22 px is just past the 18 px self-closure in the tracer and under
@@ -301,9 +303,9 @@ def join_open_strokes(
     """Join open contour ends that continue each other.
 
     Each end joins at most once. The gap, both outward tangents, and the
-    chord through the water have to agree. Each stroke has one depth set:
-    the join is kept only when both sets are the same and neither is empty.
-    An unlabeled end cannot carry a neighbor's depth across a gap. The
+    chord through the water have to agree. A join keeps at most one labeled
+    depth across the chain; two different labels never meet through unlabeled
+    pieces. Two unlabeled strokes stay apart. The
     merged line stays open, so a joined stroke is never given a parent depth.
     A section line is not a contour and is left alone.
     """
@@ -326,7 +328,7 @@ def join_open_strokes(
             for left_end, right_end in ends:
                 if left == right and left_end == right_end:
                     continue
-                if not _same_labeled_depth(depth_sets[left], depth_sets[right]):
+                if not _joinable_depth(depth_sets[left], depth_sets[right]):
                     continue
                 gap, angle, in_water = _join_cost(
                     lines[left].coords,
@@ -347,6 +349,7 @@ def join_open_strokes(
         links[(right, right_end)] = (left, left_end)
         used.add((left, left_end))
         used.add((right, right_end))
+    forbidden_merge = _forbidden_join_components(open_ids, candidates, depth_sets)
     consumed: set[int] = set()
     output: list[Line | None] = [None] * len(lines)
 
@@ -356,6 +359,16 @@ def join_open_strokes(
         merged, members = _walk_joined(lines, links, index)
         if len(members) == 1 and not merged.closed:
             return
+        if members & forbidden_merge:
+            return
+        depths = set().union(*(depth_sets[member] for member in members))
+        if len(depths) > 1:
+            return
+        if not merged.closed:
+            post_snap = _snap_labels([merged], labels, snap_m)
+            snapped_depths = {int(depth) for pairs in post_snap.values() for depth, _conf in pairs}
+            if len(snapped_depths) > 1:
+                return
         output[min(members)] = merged
         consumed.update(members)
 
@@ -384,11 +397,54 @@ def join_open_strokes(
     return result
 
 
-def _same_labeled_depth(left: frozenset[int], right: frozenset[int]) -> bool:
-    """True only when both strokes carry the same non-empty depth set."""
-    if not left or not right:
+def _forbidden_join_components(
+    open_ids: list[int],
+    candidates: list[tuple[float, float, int, int, int, int]],
+    depth_sets: list[frozenset[int]],
+) -> set[int]:
+    """Stroke indices that must not merge: the join graph would bridge two labeled depths."""
+    parent = {index: index for index in open_ids}
+    nodes = set(open_ids)
+
+    def find(index: int) -> int:
+        root = index
+        while parent[root] != root:
+            parent[root] = parent[parent[root]]
+            root = parent[root]
+        return root
+
+    def union(left: int, right: int) -> None:
+        if left not in parent or right not in parent:
+            return
+        root_left = find(left)
+        root_right = find(right)
+        if root_left != root_right:
+            parent[root_right] = root_left
+
+    for _gap, _angle, left, _left_end, right, _right_end in candidates:
+        if left in nodes and right in nodes and left != right:
+            union(left, right)
+    groups: dict[int, set[int]] = {}
+    for index in open_ids:
+        groups.setdefault(find(index), set()).add(index)
+    forbidden: set[int] = set()
+    for members in groups.values():
+        label_depths = set().union(*(depth_sets[member] for member in members))
+        if len(label_depths) > 1:
+            forbidden.update(members)
+    return forbidden
+
+
+def _joinable_depth(left: frozenset[int], right: frozenset[int]) -> bool:
+    """True when a join would not mix two different labeled depths.
+
+  Two unlabeled ends never join. One labeled end may continue through an
+  unlabeled partner when the chord and tangents agree. A chain that would
+  bridge two different depths stays apart.
+    """
+    if not left and not right:
         return False
-    return left == right
+    return len(left | right) <= 1
 
 
 def _join_cost(
@@ -538,15 +594,21 @@ def assign_depths(
     kept = [line for line in lines if _mostly_inside(line, parts)]
     kept = [line for line in kept if not _is_section_line(line, parts)]
     snapped = _snap_labels(kept, labels, snap_m)
-    interval = infer_interval([depth for depths in snapped.values() for depth, _conf in depths])
+    snapped_depths = [depth for depths in snapped.values() for depth, _conf in depths]
+    label_depths = [int(label.depth_ft) for label in labels if label.depth_ft is not None]
+    if snapped_depths:
+        interval = infer_interval(label_depths)
+        if interval is None:
+            interval = infer_interval(snapped_depths)
+    elif interval_ft is not None and interval_ft > 0:
+        interval = int(interval_ft)
+    else:
+        interval = None
     if interval is not None:
         snapped = {
             index: [(depth, conf) for depth, conf in depths if depth % interval == 0]
             for index, depths in snapped.items()
         }
-        interval = infer_interval([depth for depths in snapped.values() for depth, _conf in depths]) or interval
-    elif interval_ft is not None and interval_ft > 0:
-        interval = int(interval_ft)
 
     indexed: list[tuple[int, Line]] = []
     unassigned = 0
@@ -833,7 +895,7 @@ def _snap_labels(
                 second = dist
         if best_index is None or best_dist > snap_m:
             continue
-        if second <= snap_m and second < best_dist * 1.35:
+        if second <= snap_m and abs(second - best_dist) <= LABEL_TIE_M:
             continue
         snapped.setdefault(best_index, []).append((label.depth_ft, label.confidence))
     return snapped
@@ -864,8 +926,14 @@ def _label_summary(pairs: list[tuple[int, float]]) -> tuple[int, float, bool] | 
     depth, confidences = ranked[0]
     conflict = False
     if len(ranked) > 1:
-        second_count = len(ranked[1][1])
-        if second_count >= 2 and second_count >= LABEL_CONFLICT_RATIO * len(confidences):
+        second_depth, second_confs = ranked[1]
+        second_count = len(second_confs)
+        if second_depth != depth:
+            if second_count >= 2:
+                conflict = True
+            elif second_count == 1 and second_confs[0] >= 0.5:
+                conflict = True
+        elif second_count >= 2 and second_count >= LABEL_CONFLICT_RATIO * len(confidences):
             conflict = True
     mean_conf = sum(confidences) / len(confidences)
     return depth, mean_conf, conflict

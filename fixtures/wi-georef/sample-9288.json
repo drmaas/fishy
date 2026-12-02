@@ -3322,10 +3322,10 @@
     }
   ],
   "contours": {
-    "note": "Traced with this head on the warps from the after georef. Unassigned counts match the baseline joiner. The earlier drop depended on joins that treated a missing label as agreement.",
+    "note": "Traced with sample-bench contours on the after georef warps. Unassigned counts are emitted on each contour row; dropped fragments stay out of GeoJSON.",
     "0980900": {
       "before_unassigned": 219,
-      "after_unassigned": 219,
+      "after_unassigned": 217,
       "qa_status": "needs_review",
       "reasons": [
         "unassigned_fragment",
@@ -3339,12 +3339,13 @@
         25,
         30,
         35,
-        40
+        40,
+        45
       ]
     },
     "2323000": {
       "before_unassigned": 714,
-      "after_unassigned": 714,
+      "after_unassigned": 712,
       "qa_status": "needs_review",
       "reasons": [
         "unassigned_fragment",
@@ -3353,6 +3354,7 @@
       "depths_ft": [
         0,
         10,
+        20,
         30
       ]
     }

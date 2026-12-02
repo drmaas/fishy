@@ -17,6 +17,8 @@ from fishy_pipeline.states.wi.sample_bench import (
     SAMPLE_SEED,
     _load_partial_results,
     _raster_pages_for_map,
+    contour_bench_wbics,
+    contour_row_from_item,
     kept_wbics,
     load_fixture,
     map_key_for_wbic,
@@ -215,6 +217,22 @@ class SampleBenchHarnessTest(unittest.TestCase):
             pages = _raster_pages_for_map("0000001a", rasters, source)
             self.assertEqual([page["page"] for page in pages], [0, 1])
             self.assertTrue(all(Path(page["path"]).name.startswith("0000001a-p") for page in pages))
+
+    def test_contour_bench_wbics_skips_note(self):
+        fixture = load_fixture(DEFAULT_FIXTURE)
+        wbics = contour_bench_wbics(fixture)
+        self.assertEqual(wbics, ["0980900", "2323000"])
+
+    def test_contour_row_from_item_requires_unassigned_count(self):
+        with self.assertRaises(ValueError):
+            contour_row_from_item({"depths_ft": [5, 10], "qa_status": "auto"}, before_unassigned=3)
+        row = contour_row_from_item(
+            {"depths_ft": [10, 0], "qa_status": "needs_review", "reasons": ["unassigned_fragment"], "unassigned_count": 4},
+            before_unassigned=7,
+        )
+        self.assertEqual(row["before_unassigned"], 7)
+        self.assertEqual(row["after_unassigned"], 4)
+        self.assertEqual(row["depths_ft"], [0, 10])
 
     def test_partial_results_round_trip_for_resume(self):
         with tempfile.TemporaryDirectory() as tmp:

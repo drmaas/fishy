@@ -18,6 +18,7 @@ def publish_gate(
     georef_qa_status: str | None = None,
     georef_reasons: list[str] | None = None,
     warp_source: str | None = None,
+    unassigned_count: int = 0,
 ) -> tuple[bool, str, list[str]]:
     """A lake publishes only when georef, IoU, and recorded depths all pass."""
     reasons: list[str] = []
@@ -44,6 +45,9 @@ def publish_gate(
         ok, label_reasons = depths_match_recorded(depths_ft, labels)
         if not ok:
             reasons.extend(label_reasons)
+
+    if unassigned_count > 0 and "unassigned_fragment" not in reasons:
+        reasons.append("unassigned_fragment")
 
     publishable = not reasons
     qa_status = "auto" if publishable else "needs_review"

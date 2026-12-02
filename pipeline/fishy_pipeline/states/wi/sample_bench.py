@@ -29,6 +29,7 @@ DEFAULT_WORK = REPO_ROOT / "pipeline" / "work" / "wi"
 DOC_LINK_BASE = "https://apps.dnr.wi.gov/doclink/lakes_maps"
 HYDRO_NAME = "sample-9288-hydro.geojson"
 RESULTS_NAME = "sample-9288-results.json"
+CONTOUR_RESULTS_NAME = "sample-9288-contours.json"
 SAMPLE_SEED = 9288
 
 
@@ -525,6 +526,164 @@ def run_measure(
     return {"items": items, "gate": DEFAULT_IOU_THRESHOLD, "seed": fixture.get("seed")}
 
 
+def contour_bench_wbics(fixture: dict) -> list[str]:
+    """WBICs listed under ``fixture.contours`` (bench lakes only, not the note)."""
+    contours = fixture.get("contours")
+    if not isinstance(contours, dict):
+        return []
+    ordered: list[str] = []
+    seen: set[str] = set()
+    for key in contours:
+        if key == "note":
+            continue
+        wbic = normalize_wbic(key)
+        if wbic is None or wbic in seen:
+            continue
+        seen.add(wbic)
+        ordered.append(wbic)
+    return sorted(ordered)
+
+
+def contour_row_from_item(item: dict, *, before_unassigned: int) -> dict:
+    depths = item.get("depths_ft")
+    if not isinstance(depths, list):
+        depths = []
+    if "unassigned_count" not in item:
+        raise ValueError("contour item missing unassigned_count")
+    unassigned = item["unassigned_count"]
+    if not isinstance(unassigned, int) or unassigned < 0:
+        raise ValueError("contour item unassigned_count must be a non-negative int")
+    return {
+        "before_unassigned": int(before_unassigned),
+        "after_unassigned": int(unassigned),
+        "qa_status": str(item.get("qa_status") or "needs_review"),
+        "reasons": list(item.get("reasons") or []),
+        "depths_ft": sorted(int(depth) for depth in depths),
+    }
+
+
+def publish_georef_for_contours(work_dir: Path, items: list[dict]) -> None:
+    georef_dir = work_dir / "georef"
+    georef_dir.mkdir(parents=True, exist_ok=True)
+    georef_path = georef_dir / "results.json"
+    georef_path.write_text(json.dumps({"items": items}, indent=2) + "\n", encoding="utf-8")
+
+
+def run_georef_subset(
+    fixture: dict,
+    *,
+    wbics: list[str],
+    sources_dir: Path,
+    work_dir: Path,
+    hydro_path: Path,
+    fetch_roads: bool = False,
+) -> dict:
+    """Georeference only the listed WBICs and return ``{"items": [...]}``."""
+    from fishy_pipeline.states.wi.georef import _fail_closed_multi_sheet, _georeference_entry, gdal_tools_available
+    from fishy_pipeline.states.wi.hydro import load_hydro_polygons
+
+    wanted = {normalize_wbic(wbic) for wbic in wbics}
+    wanted.discard(None)
+    entries = [entry for entry in build_manifest_entries(fixture, sources_dir=sources_dir, work_dir=work_dir) if entry["wbic"] in wanted]
+    if not entries:
+        raise ValueError("no manifest entries for contour bench wbics")
+    polygons = load_hydro_polygons(hydro_path)
+    missing_hydro = [entry["wbic"] for entry in entries if entry["wbic"] not in polygons]
+    if missing_hydro:
+        raise RuntimeError(f"hydro missing for: {', '.join(missing_hydro)}")
+    manifest_path = work_dir / "sample-9288-manifest.json"
+    manifest_path.write_text(json.dumps({"entries": entries}, indent=2) + "\n", encoding="utf-8")
+    tools = gdal_tools_available()
+    items: list[dict] = []
+    for entry in entries:
+        item = _georeference_entry(
+            entry,
+            manifest_path=manifest_path,
+            polygons=polygons,
+            multi_wbics=set(),
+            shared_map_keys=set(),
+            work_dir=work_dir,
+            iou_threshold=DEFAULT_IOU_THRESHOLD,
+            gcp_count=8,
+            gdal_available=tools,
+            fetch_roads=fetch_roads,
+        )
+        items.append(item)
+        print(
+            f"georef {entry['wbic']} iou={item.get('iou')} {item.get('qa_status')} {item.get('reasons')}",
+            flush=True,
+        )
+    _fail_closed_multi_sheet(items, polygons, DEFAULT_IOU_THRESHOLD)
+    for item in items:
+        item.pop("_sheet_rings", None)
+    publish_georef_for_contours(work_dir, items)
+    return {"items": items, "gate": DEFAULT_IOU_THRESHOLD, "seed": fixture.get("seed")}
+
+
+def run_contour_bench(
+    fixture: dict,
+    *,
+    work_dir: Path,
+    hydro_path: Path,
+    georef_items: list[dict],
+) -> dict:
+    """Trace contours for ``fixture.contours`` lakes using *georef_items*."""
+    from fishy_pipeline.states.wi.contours import run_contours
+
+    manifest_path = work_dir / "sample-9288-manifest.json"
+    if not manifest_path.is_file():
+        raise FileNotFoundError(f"missing manifest: {manifest_path}")
+    publish_georef_for_contours(work_dir, georef_items)
+    wbics = contour_bench_wbics(fixture)
+    traced: list[dict] = []
+    for wbic in wbics:
+        body = run_contours(
+            manifest_path=manifest_path,
+            hydro_path=hydro_path,
+            work_dir=work_dir,
+            wbic=wbic,
+        )
+        by_wbic = {normalize_wbic(item.get("wbic")): item for item in body.get("items") or []}
+        item = by_wbic.get(wbic)
+        if item is None:
+            raise RuntimeError(f"contours produced no row for {wbic}")
+        traced.append(item)
+        print(
+            f"contours {wbic} qa={item.get('qa_status')} unassigned={item.get('unassigned_count')} "
+            f"depths={item.get('depths_ft')} reasons={item.get('reasons')}",
+            flush=True,
+        )
+    return {"items": traced}
+
+
+def rebase_contours(
+    fixture: dict,
+    *,
+    baseline: dict,
+    contour_items: dict[str, dict],
+) -> dict[str, dict]:
+    """Refresh ``fixture.contours`` after values from *contour_items*."""
+    contours = fixture.get("contours")
+    if not isinstance(contours, dict):
+        raise ValueError("fixture contours block missing")
+    baseline_contours = baseline.get("contours")
+    if not isinstance(baseline_contours, dict):
+        raise ValueError("baseline contours block missing")
+    note = contours.get("note")
+    updated: dict[str, object] = {}
+    if isinstance(note, str):
+        updated["note"] = note
+    for wbic in contour_bench_wbics(fixture):
+        if wbic not in contour_items:
+            raise ValueError(f"contour measurements missing wbic {wbic}")
+        before_entry = baseline_contours.get(wbic)
+        if not isinstance(before_entry, dict):
+            raise ValueError(f"baseline contours missing wbic {wbic}")
+        before_unassigned = int(before_entry.get("after_unassigned", before_entry.get("before_unassigned", 0)))
+        updated[wbic] = contour_row_from_item(contour_items[wbic], before_unassigned=before_unassigned)
+    return updated
+
+
 def measurements_from_results(results: dict) -> dict[str, dict]:
     items = results.get("items")
     if not isinstance(items, list) or not items:
@@ -599,6 +758,32 @@ def build_parser() -> argparse.ArgumentParser:
         help="fixture whose after rows become the new before rows (usually origin/main)",
     )
     write.add_argument("--dry-run", action="store_true")
+    write.add_argument(
+        "--contour-results",
+        type=Path,
+        default=None,
+        help="optional contour bench output; refreshes fixture.contours when set",
+    )
+
+    contours = sub.add_parser(
+        "contours",
+        help="Georef and trace contour-bench lakes from fixture.contours",
+    )
+    contours.add_argument("--fixture", type=Path, default=DEFAULT_FIXTURE)
+    contours.add_argument("--cache-dir", type=Path, default=DEFAULT_CACHE)
+    contours.add_argument("--work-dir", type=Path, default=DEFAULT_WORK)
+    contours.add_argument("--hydro", type=Path, default=None)
+    contours.add_argument("--out", type=Path, default=None)
+    contours.add_argument("--dpi", type=int, default=350)
+    contours.add_argument("--no-fetch", action="store_true")
+    contours.add_argument("--force", action="store_true")
+    contours.add_argument("--fetch-roads", action="store_true")
+    contours.add_argument(
+        "--georef-results",
+        type=Path,
+        default=None,
+        help="reuse georef items from a prior sample-bench measure --out file",
+    )
     return parser
 
 
@@ -708,6 +893,77 @@ def _cmd_scorecard(args: argparse.Namespace) -> None:
     print(scorecard_report(lakes))
 
 
+def _cmd_contours(args: argparse.Namespace) -> None:
+    fixture = load_fixture(args.fixture)
+    if int(fixture.get("seed") or 0) != SAMPLE_SEED:
+        raise SystemExit(f"fixture seed must be {SAMPLE_SEED}")
+    wbics = contour_bench_wbics(fixture)
+    if not wbics:
+        raise SystemExit("fixture has no contour bench wbics")
+    cache_dir: Path = args.cache_dir
+    work_dir: Path = args.work_dir
+    sources_dir = cache_dir / "sources"
+    hydro_path = args.hydro or (cache_dir / HYDRO_NAME)
+    out_path = args.out or (work_dir / CONTOUR_RESULTS_NAME)
+    work_dir.mkdir(parents=True, exist_ok=True)
+    cache_dir.mkdir(parents=True, exist_ok=True)
+
+    if args.no_fetch:
+        missing = missing_measure_inputs(
+            fixture,
+            sources_dir=sources_dir,
+            work_dir=work_dir,
+            hydro_path=hydro_path,
+        )
+        subset_missing = [path for path in missing if any(map_key_for_wbic(w) in path for w in wbics)]
+        if subset_missing:
+            raise SystemExit(f"missing cached inputs for contour bench: {subset_missing[:5]}")
+    else:
+        ensure_hydro(hydro_path, kept_wbics(fixture), force=args.force)
+        ensure_sources(fixture, sources_dir, force=args.force)
+        ensure_rasters(
+            fixture,
+            sources_dir=sources_dir,
+            work_dir=work_dir,
+            dpi=args.dpi,
+            force=args.force,
+        )
+
+    manifest_path = work_dir / "sample-9288-manifest.json"
+    wanted = set(wbics)
+    entries = [
+        entry
+        for entry in build_manifest_entries(fixture, sources_dir=sources_dir, work_dir=work_dir)
+        if entry["wbic"] in wanted
+    ]
+    if len(entries) != len(wbics):
+        raise SystemExit(f"manifest missing contour bench wbics (have {len(entries)}, want {len(wbics)})")
+    manifest_path.write_text(json.dumps({"entries": entries}, indent=2) + "\n", encoding="utf-8")
+
+    if args.georef_results is not None:
+        georef_body = json.loads(args.georef_results.read_text(encoding="utf-8"))
+        items = [item for item in georef_body.get("items") or [] if normalize_wbic(item.get("wbic")) in wbics]
+        if len(items) != len(wbics):
+            raise SystemExit(f"georef results missing contour bench wbics (have {len(items)}, want {len(wbics)})")
+    else:
+        print("georef contour bench …", flush=True)
+        georef_body = run_georef_subset(
+            fixture,
+            wbics=wbics,
+            sources_dir=sources_dir,
+            work_dir=work_dir,
+            hydro_path=hydro_path,
+            fetch_roads=bool(args.fetch_roads),
+        )
+        items = list(georef_body["items"])
+
+    print("contours …", flush=True)
+    body = run_contour_bench(fixture, work_dir=work_dir, hydro_path=hydro_path, georef_items=items)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps(body, indent=2) + "\n", encoding="utf-8")
+    print(f"wrote {out_path}", flush=True)
+
+
 def _cmd_write_fixture(args: argparse.Namespace) -> None:
     fixture = load_fixture(args.fixture)
     baseline = load_fixture(args.baseline)
@@ -716,6 +972,14 @@ def _cmd_write_fixture(args: argparse.Namespace) -> None:
         if wbic not in measured:
             raise SystemExit(f"results missing wbic {wbic}")
     updated = rebase_fixture(fixture, baseline=baseline, measurements=measured)
+    if args.contour_results is not None:
+        contour_body = json.loads(args.contour_results.read_text(encoding="utf-8"))
+        contour_by_wbic = {
+            normalize_wbic(item.get("wbic")): item
+            for item in contour_body.get("items") or []
+            if normalize_wbic(item.get("wbic"))
+        }
+        updated["contours"] = rebase_contours(fixture, baseline=baseline, contour_items=contour_by_wbic)
     text = json.dumps(updated, indent=2) + "\n"
     report = scorecard_report(updated["lakes"])
     print(report)
@@ -737,6 +1001,9 @@ def main(argv: list[str] | None = None) -> None:
         return
     if args.action == "write-fixture":
         _cmd_write_fixture(args)
+        return
+    if args.action == "contours":
+        _cmd_contours(args)
         return
     raise SystemExit(f"unknown action {args.action!r}")
 
