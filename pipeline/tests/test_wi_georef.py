@@ -768,7 +768,7 @@ class FixtureGeorefTest(unittest.TestCase):
     def test_shared_map_key_is_not_a_primary_key(self):
         shared = [item for item in self.results["items"] if item["map_key"] == "1500000a"]
         self.assertEqual({item["wbic"] for item in shared}, {"1500000", "1500001"})
-        self.assertEqual(len(self.results["items"]), 10)
+        self.assertEqual(len(self.results["items"]), len(json.loads(SPEC_PATH.read_text(encoding="utf-8"))["cases"]))
 
     def test_single_sheet_auto_lake_uses_min_gate_iou(self):
         """Regression pin for the single-sheet min(per-sheet gate_iou) publish path."""
@@ -829,21 +829,35 @@ class FixtureGeorefTest(unittest.TestCase):
         self.assertIn("shared_sheet", queued["reasons"])
         self.assertNotIn("iou_below_threshold", queued["reasons"])
 
-    def test_flowage_is_queued_with_a_good_fit(self):
+    def test_reservoir_auto_when_fit_clears_gate(self):
         item = self.by_pair[("1403200", "1403200a")]
         self.assertGreaterEqual(item["iou"], 0.90)
-        self.assertIn("flowage", item["reasons"])
-        self.assertEqual(item["qa_status"], "needs_review")
+        self.assertNotIn("flowage", item["reasons"])
+        self.assertEqual(item["qa_status"], "auto")
         self.assertEqual(item["hydrotype"], 707)
 
-    def test_flowage_without_hydro_polygon_is_queued(self):
+    def test_lake_named_flowage_with_hydrotype_706_uses_ordinary_path(self):
+        item = self.by_pair[("1403201", "1403201a")]
+        self.assertGreaterEqual(item["iou"], 0.90)
+        self.assertNotIn("flowage", item["reasons"])
+        self.assertEqual(item["qa_status"], "auto")
+        self.assertEqual(item["hydrotype"], 706)
+
+    def test_hydro_missing_skipped_like_any_other_lake(self):
         item = self.by_pair[("1403299", "1403299a")]
-        self.assertEqual(item["qa_status"], "needs_review")
-        self.assertIn("flowage", item["reasons"])
+        self.assertEqual(item["qa_status"], "skipped")
+        self.assertEqual(item["skip_reason"], "hydro_geometry_missing")
         self.assertIsNone(item["iou"])
-        queued = next(row for row in self.queue["items"] if row["wbic"] == "1403299")
-        self.assertEqual(queued["map_key"], "1403299a")
-        self.assertIn("flowage", queued["reasons"])
+        queued = {(row["wbic"], row["map_key"]) for row in self.queue["items"]}
+        self.assertNotIn(("1403299", "1403299a"), queued)
+
+    def test_flowage_name_without_polygon_skips_hydro_geometry_missing(self):
+        item = self.by_pair[("1403202", "1403202a")]
+        self.assertEqual(item["qa_status"], "skipped")
+        self.assertEqual(item["skip_reason"], "hydro_geometry_missing")
+        self.assertNotIn("flowage", item.get("reasons") or [])
+        queued = {(row["wbic"], row["map_key"]) for row in self.queue["items"]}
+        self.assertNotIn(("1403202", "1403202a"), queued)
 
     def test_multi_sheet_publishes_when_every_sheet_passes(self):
         combined = []
@@ -982,13 +996,6 @@ def _gdal():
     return gdal
 
 
-class FlowageNameTest(unittest.TestCase):
-    def test_name_flowage_is_queued_when_hydrotype_is_a_lake(self):
-        self.assertTrue(georef.is_flowage(706, "Petenwell Flowage"))
-        self.assertFalse(georef.is_flowage(706, "Ada Lake"))
-        self.assertTrue(georef.is_flowage(707, "Ada Lake"))
-
-
 class ManifestIdentityTest(unittest.TestCase):
     def test_unpadded_wbic_matches_hydro_and_one_failure_does_not_abort(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1034,8 +1041,8 @@ class ManifestIdentityTest(unittest.TestCase):
             invalid = next(item for item in results["items"] if item["map_key"] == "0000000a")
             self.assertEqual(invalid["qa_status"], "skipped")
             self.assertEqual(invalid["skip_reason"], "invalid_wbic")
-            flowage = by_pair[("1403200", "1403200a")]
-            self.assertGreaterEqual(flowage["iou"], 0.90)
+            reservoir = by_pair[("1403200", "1403200a")]
+            self.assertGreaterEqual(reservoir["iou"], 0.90)
             queue = json.loads((work / "georef" / "review_queue.json").read_text(encoding="utf-8"))
             queued = next(row for row in queue["items"] if row["wbic"] == "0417300")
             self.assertIn("registration_error", queued["reasons"])
@@ -1131,7 +1138,6 @@ class PublishGateTest(unittest.TestCase):
         self.assertLess(gate, DEFAULT_IOU_THRESHOLD)
         low_iou = gate < DEFAULT_IOU_THRESHOLD
         reasons = georef._reasons(
-            flowage=False,
             shared_sheet=False,
             low_iou=low_iou,
             multi_sheet=False,
@@ -1356,7 +1362,6 @@ class FailClosedGateTest(unittest.TestCase):
             sheet["ring"] = list(ring)
         iou, queue = georef._stitch_gate(kept, ring, missed, DEFAULT_IOU_THRESHOLD)
         reasons = georef._reasons(
-            flowage=False,
             shared_sheet=False,
             low_iou=iou < DEFAULT_IOU_THRESHOLD,
             multi_sheet=False,
@@ -1385,7 +1390,6 @@ class FailClosedGateTest(unittest.TestCase):
         several = sum(1 for sheet in kept if sheet["gate_iou"] >= DEFAULT_IOU_THRESHOLD) > 1
         self.assertTrue(several)
         reasons = georef._reasons(
-            flowage=False,
             shared_sheet=False,
             low_iou=False,
             multi_sheet=False,
@@ -1429,7 +1433,6 @@ class FailClosedGateTest(unittest.TestCase):
         self.assertEqual(iou, 0.0)
         self.assertTrue(queue)
         reasons = georef._reasons(
-            flowage=False,
             shared_sheet=False,
             low_iou=iou < DEFAULT_IOU_THRESHOLD,
             multi_sheet=False,
@@ -1450,7 +1453,6 @@ class FailClosedGateTest(unittest.TestCase):
             sheet["gate_iou"] = sheet["registration"].iou
         iou, queue = georef._stitch_gate([strong, weak], hydro, [], DEFAULT_IOU_THRESHOLD)
         reasons = georef._reasons(
-            flowage=False,
             shared_sheet=False,
             low_iou=iou < DEFAULT_IOU_THRESHOLD,
             multi_sheet=False,
@@ -1478,7 +1480,6 @@ class FailClosedGateTest(unittest.TestCase):
         placed = [georef._mapped_ring(sheet) for sheet in (first, second)]
         union = union_polygon_iou(placed, hydro)
         reasons = georef._reasons(
-            flowage=False,
             shared_sheet=False,
             low_iou=iou < DEFAULT_IOU_THRESHOLD,
             multi_sheet=False,
@@ -1512,7 +1513,6 @@ class FailClosedGateTest(unittest.TestCase):
         several = True
         queue = several and not (score >= DEFAULT_IOU_THRESHOLD)
         reasons = georef._reasons(
-            flowage=False,
             shared_sheet=False,
             low_iou=False,
             multi_sheet=False,
@@ -1532,7 +1532,6 @@ class FailClosedGateTest(unittest.TestCase):
         second["gate_iou"] = 0.88
         self.assertIsNone(georef._validated_stitch_score([first, second], hydro, DEFAULT_IOU_THRESHOLD))
         reasons = georef._reasons(
-            flowage=False,
             shared_sheet=False,
             low_iou=False,
             multi_sheet=False,
@@ -1561,7 +1560,6 @@ class FailClosedGateTest(unittest.TestCase):
         plan = georef._warp_plan_for([first, second], first, DEFAULT_IOU_THRESHOLD)
         self.assertEqual([name for _sheet_row, name in plan], ["warped.tif", "warped-south.tif"])
         reasons = georef._reasons(
-            flowage=False,
             shared_sheet=False,
             low_iou=False,
             multi_sheet=False,
@@ -3112,7 +3110,6 @@ class ManualSheetReviewTest(unittest.TestCase):
         self.assertAlmostEqual(gate, round(bay_iou, 6))
         self.assertLess(gate, DEFAULT_IOU_THRESHOLD)
         reasons = georef._reasons(
-            flowage=False,
             shared_sheet=False,
             low_iou=gate < DEFAULT_IOU_THRESHOLD,
             multi_sheet=False,

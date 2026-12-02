@@ -48,8 +48,10 @@ Row increases south, the same way a PNG does. Cases in the file:
 | --- | --- | --- |
 | `0417300` | `0417300a` | Known transform. IoU at least `DEFAULT_IOU_THRESHOLD`, not queued. |
 | `0261100` | `0261100a` | Different shoreline on its own sheet. Low IoU, queued. |
-| `1403200` | `1403200a` | HYDROTYPE 707 flowage. Queued even when the fit is good. |
-| `1403299` | `1403299a` | Flowage whose hydro polygon is missing. Still queued. |
+| `1403200` | `1403200a` | HYDROTYPE 707 reservoir. Auto-publishes when the fit clears the gate. |
+| `1403299` | `1403299a` | Hydro polygon missing. Skipped as `hydro_geometry_missing`. |
+| `1403201` | `1403201a` | HYDROTYPE 706 with "flowage" in the name. Same path as any lake. |
+| `1403202` | `1403202a` | HYDROTYPE 706, flowage name, missing hydro. Skipped like any other. |
 | `2271600` | `2271600a`, `2271600b` | Multi-sheet. Both queued. |
 | `1500000`, `1500001` | `1500000a` | Two similar shorelines on one sheet. The smaller lake would score above the gate if the dominant ring were scaled to its box. Both are queued with `shared_sheet`. |
 | `0850800` | `0850800b` | Shapefile skip reason kept. |

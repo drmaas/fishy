@@ -100,7 +100,6 @@ def join_catalog_to_hydro(
 
 
 # 24K Hydro HYDROTYPE domain: 706 Lake/Pond, 707 Reservoir/Flowage.
-FLOWAGE_HYDROTYPE = 707
 
 
 @dataclass(frozen=True)

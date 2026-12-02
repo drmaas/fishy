@@ -195,21 +195,6 @@ class PublishGateTest(unittest.TestCase):
         self.assertIn("multi_sheet", reasons)
         self.assertIn("georef_qa_not_auto", reasons)
 
-    def test_flowage_blocks_publish_with_good_iou(self):
-        with patch(
-            "fishy_pipeline.states.wi.publish.load_recorded_labels",
-            return_value={"unit": "ft", "labels": [{"value": 5, "pixel": [0, 0], "confidence": 1}]},
-        ):
-            ok, _, reasons = publish_gate(
-                wbic="1403200",
-                iou=0.95,
-                depths_ft=[5],
-                georef_qa_status="needs_review",
-                georef_reasons=["flowage"],
-            )
-        self.assertFalse(ok)
-        self.assertIn("flowage", reasons)
-
     def test_reviewed_gcp_clears_only_iou_below_threshold_reason(self):
         with patch(
             "fishy_pipeline.states.wi.publish.load_recorded_labels",

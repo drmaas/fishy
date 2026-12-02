@@ -120,7 +120,7 @@ def materialize_fixture(dest: Path, spec: dict | None = None) -> tuple[Path, Pat
             "hydroid": None,
             "hydrotype": int(case["hydrotype"]),
         }
-        if role == "flowage_missing":
+        if role == "hydro_missing":
             entries.append(entry)
             continue
         pixel_ring = _hydro_pixel_ring(spec, case)
@@ -183,7 +183,7 @@ def _sheet_rings(spec: dict, cases: list[dict]) -> list:
     rings = []
     seen: set[str] = set()
     for case in cases:
-        if case.get("role") in {"skip", "flowage_missing"}:
+        if case.get("role") in {"skip", "hydro_missing"}:
             continue
         key = str(case.get("draw_ring", "pixel_ring"))
         if key in seen:

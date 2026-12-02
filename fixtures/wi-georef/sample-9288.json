@@ -2709,7 +2709,6 @@
         "gate_iou": 0.0,
         "qa_status": "needs_review",
         "reasons": [
-          "flowage",
           "iou_below_threshold",
           "multi_sheet"
         ],
@@ -2719,7 +2718,6 @@
         "gate_iou": 0.0,
         "qa_status": "needs_review",
         "reasons": [
-          "flowage",
           "iou_below_threshold",
           "multi_sheet"
         ],
@@ -2883,7 +2881,6 @@
         "gate_iou": 0.105852,
         "qa_status": "needs_review",
         "reasons": [
-          "flowage",
           "iou_below_threshold",
           "multi_sheet"
         ],
@@ -2893,7 +2890,6 @@
         "gate_iou": 0.10241,
         "qa_status": "needs_review",
         "reasons": [
-          "flowage",
           "iou_below_threshold",
           "multi_sheet"
         ],
@@ -2966,7 +2962,6 @@
         "gate_iou": null,
         "qa_status": "needs_review",
         "reasons": [
-          "flowage",
           "shoreline_not_found"
         ],
         "warp_status": "not_run"
@@ -2975,7 +2970,6 @@
         "gate_iou": null,
         "qa_status": "needs_review",
         "reasons": [
-          "flowage",
           "shoreline_not_found"
         ],
         "warp_status": "not_run"
@@ -3170,7 +3164,6 @@
         "gate_iou": 0.508721,
         "qa_status": "needs_review",
         "reasons": [
-          "flowage",
           "iou_below_threshold"
         ],
         "warp_status": "ok"
@@ -3179,7 +3172,6 @@
         "gate_iou": 0.50904,
         "qa_status": "needs_review",
         "reasons": [
-          "flowage",
           "iou_below_threshold"
         ],
         "warp_status": "ok"
@@ -3236,7 +3228,6 @@
         "gate_iou": 0.446197,
         "qa_status": "needs_review",
         "reasons": [
-          "flowage",
           "iou_below_threshold"
         ],
         "warp_status": "ok"
@@ -3245,7 +3236,6 @@
         "gate_iou": 0.446397,
         "qa_status": "needs_review",
         "reasons": [
-          "flowage",
           "iou_below_threshold"
         ],
         "warp_status": "ok"
