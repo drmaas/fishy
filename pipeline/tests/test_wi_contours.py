@@ -74,6 +74,38 @@ class IntervalTest(unittest.TestCase):
 
 
 class AssignDepthTest(unittest.TestCase):
+    def test_open_strokes_emit_every_snapped_depth(self):
+        # One long open stroke can carry more than one label; each depth is kept.
+        stroke = Line(coords=((0, 50), (120, 50)), closed=False)
+        assignment = assign_depths(
+            [stroke],
+            [
+                Label(x=40, y=50, depth_ft=10, confidence=0.9),
+                Label(x=80, y=50, depth_ft=15, confidence=0.9),
+            ],
+            _shore(),
+            max_depth_ft=40,
+            snap_m=60,
+            join_gap_m=0,
+        )
+        self.assertEqual(_depths(assignment), [10, 15])
+
+    def test_interval_follows_recorded_labels_not_only_snapped_lines(self):
+        # Only the 5 ft label snaps; 15 ft is still on the sheet and sets the interval.
+        ring = Line(coords=_box(10, 10, 90, 90), closed=True)
+        assignment = assign_depths(
+            [ring],
+            [
+                Label(x=10, y=50, depth_ft=5, confidence=0.9),
+                Label(x=80, y=50, depth_ft=15, confidence=0.9),
+            ],
+            _shore(),
+            max_depth_ft=20,
+            snap_m=5,
+            join_gap_m=0,
+        )
+        self.assertEqual(assignment.interval_ft, 5)
+
     def test_nested_labels_step_in_from_the_shore(self):
         outer = Line(coords=_box(10, 10, 90, 90), closed=True)
         inner = Line(coords=_box(30, 30, 70, 70), closed=True)
@@ -864,7 +896,7 @@ class StrokeJoinTest(unittest.TestCase):
         self.assertEqual(tagged[0].depth_ft, 10)
         self.assertFalse(tagged[0].closed)
         self.assertGreater(len(tagged[0].coords), 4)
-        unlabeled_partner = join_open_strokes(
+        labeled_partner = join_open_strokes(
             [left, right],
             [Label(x=40, y=50, depth_ft=10, confidence=0.9)],
             _shore(),
@@ -872,7 +904,8 @@ class StrokeJoinTest(unittest.TestCase):
             max_angle_deg=JOIN_MAX_ANGLE_DEG,
             snap_m=5,
         )
-        self.assertEqual(len(unlabeled_partner), 2)
+        self.assertEqual(len(labeled_partner), 1)
+        self.assertFalse(labeled_partner[0].closed)
 
     def test_a_corner_and_a_depth_conflict_stay_apart(self):
         east = Line(coords=((20, 50), (40, 50)), closed=False)
@@ -925,7 +958,7 @@ class StrokeJoinTest(unittest.TestCase):
             snap_m=5,
             join_gap_m=20,
         )
-        self.assertEqual(len(join_open_strokes(
+        split_depths = join_open_strokes(
             [ten, middle, twenty],
             [
                 Label(x=20, y=50, depth_ft=10, confidence=0.9),
@@ -935,7 +968,9 @@ class StrokeJoinTest(unittest.TestCase):
             max_gap_m=20,
             max_angle_deg=JOIN_MAX_ANGLE_DEG,
             snap_m=5,
-        )), 3)
+        )
+        # The middle may close the gap to one labeled end; it must not bridge 10 and 20.
+        self.assertEqual(len(split_depths), 2)
         depths = _depths(chain)
         self.assertEqual(depths, [10, 20])
         self.assertNotIn("propagated", [line.source for line in chain.features])

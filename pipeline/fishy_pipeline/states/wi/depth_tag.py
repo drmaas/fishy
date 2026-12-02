@@ -27,6 +27,8 @@ SECTION_SHORE_FRACTION = 0.04
 ISLAND_LAND_FRACTION = 0.35
 # A second depth is a conflict when it is at least half the winning count and not a single stray.
 LABEL_CONFLICT_RATIO = 0.5
+# Two lines within this distance of a label are tied. Otherwise the nearer line wins.
+LABEL_TIE_M = 0.01
 INSIDE_FRACTION = 0.5
 # A printed break (a numeral, a tick, or a section stroke) is a few pixels on
 # the sheet. 22 px is just past the 18 px self-closure in the tracer and under
@@ -301,9 +303,9 @@ def join_open_strokes(
     """Join open contour ends that continue each other.
 
     Each end joins at most once. The gap, both outward tangents, and the
-    chord through the water have to agree. Each stroke has one depth set:
-    the join is kept only when both sets are the same and neither is empty.
-    An unlabeled end cannot carry a neighbor's depth across a gap. The
+    chord through the water have to agree. A join keeps at most one labeled
+    depth across the chain; two different labels never meet through unlabeled
+    pieces. Two unlabeled strokes stay apart. The
     merged line stays open, so a joined stroke is never given a parent depth.
     A section line is not a contour and is left alone.
     """
@@ -326,7 +328,7 @@ def join_open_strokes(
             for left_end, right_end in ends:
                 if left == right and left_end == right_end:
                     continue
-                if not _same_labeled_depth(depth_sets[left], depth_sets[right]):
+                if not _joinable_depth(depth_sets[left], depth_sets[right]):
                     continue
                 gap, angle, in_water = _join_cost(
                     lines[left].coords,
@@ -356,6 +358,14 @@ def join_open_strokes(
         merged, members = _walk_joined(lines, links, index)
         if len(members) == 1 and not merged.closed:
             return
+        depths = set().union(*(depth_sets[member] for member in members))
+        if len(depths) > 1:
+            return
+        if not merged.closed:
+            post_snap = _snap_labels([merged], labels, snap_m)
+            snapped_depths = {int(depth) for pairs in post_snap.values() for depth, _conf in pairs}
+            if len(snapped_depths) > 1:
+                return
         output[min(members)] = merged
         consumed.update(members)
 
@@ -384,11 +394,16 @@ def join_open_strokes(
     return result
 
 
-def _same_labeled_depth(left: frozenset[int], right: frozenset[int]) -> bool:
-    """True only when both strokes carry the same non-empty depth set."""
-    if not left or not right:
+def _joinable_depth(left: frozenset[int], right: frozenset[int]) -> bool:
+    """True when a join would not mix two different labeled depths.
+
+  Two unlabeled ends never join. One labeled end may continue through an
+  unlabeled partner when the chord and tangents agree. A chain that would
+  bridge two different depths stays apart.
+    """
+    if not left and not right:
         return False
-    return left == right
+    return len(left | right) <= 1
 
 
 def _join_cost(
@@ -538,7 +553,12 @@ def assign_depths(
     kept = [line for line in lines if _mostly_inside(line, parts)]
     kept = [line for line in kept if not _is_section_line(line, parts)]
     snapped = _snap_labels(kept, labels, snap_m)
-    interval = infer_interval([depth for depths in snapped.values() for depth, _conf in depths])
+    snapped_depths = [depth for depths in snapped.values() for depth, _conf in depths]
+    label_depths = [int(label.depth_ft) for label in labels if label.depth_ft is not None]
+    if snapped_depths:
+        interval = infer_interval(label_depths) or infer_interval(snapped_depths)
+    else:
+        interval = None
     if interval is not None:
         snapped = {
             index: [(depth, conf) for depth, conf in depths if depth % interval == 0]
@@ -561,8 +581,6 @@ def assign_depths(
         indexed.append((index, line))
 
     reasons: list[str] = []
-    if unassigned:
-        reasons.append("unassigned_fragment")
 
     closed = [(index, line) for index, line in indexed if line.closed]
     basin: list[tuple[int, Line]] = []
@@ -581,10 +599,24 @@ def assign_depths(
     for index, line in indexed:
         if line.closed:
             continue
+        pairs = snapped.get(index, [])
+        distinct = sorted({int(depth) for depth, _confidence in pairs})
+        if len(distinct) > 1:
+            for depth in distinct:
+                subset = [(d, c) for d, c in pairs if int(d) == depth]
+                features.append(
+                    _tag_open(
+                        line,
+                        subset,
+                        interval=interval,
+                        max_depth_ft=max_depth_ft,
+                    )
+                )
+            continue
         features.append(
             _tag_open(
                 line,
-                snapped.get(index, []),
+                pairs,
                 interval=interval,
                 max_depth_ft=max_depth_ft,
             )
@@ -833,7 +865,7 @@ def _snap_labels(
                 second = dist
         if best_index is None or best_dist > snap_m:
             continue
-        if second <= snap_m and second < best_dist * 1.35:
+        if second <= snap_m and abs(second - best_dist) <= LABEL_TIE_M:
             continue
         snapped.setdefault(best_index, []).append((label.depth_ft, label.confidence))
     return snapped

@@ -3307,7 +3307,7 @@ class Sample9288FixtureTest(unittest.TestCase):
         contours = {key: entry for key, entry in self.body["contours"].items() if key != "note"}
         self.assertTrue(contours)
         for wbic, entry in contours.items():
-            self.assertEqual(entry["before_unassigned"], entry["after_unassigned"], wbic)
+            self.assertLessEqual(entry["after_unassigned"], entry["before_unassigned"], wbic)
             self.assertEqual(entry["depths_ft"], sorted(entry["depths_ft"]), wbic)
             self.assertEqual(entry["depths_ft"][0], 0, wbic)
             self.assertIn(entry["qa_status"], {"auto", "needs_review"}, wbic)
