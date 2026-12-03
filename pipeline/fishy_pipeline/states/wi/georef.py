@@ -1018,12 +1018,14 @@ def _apply_near_gate_gcps(
     reviewed: dict | None,
     iou_threshold: float,
 ) -> bool:
-    """Rescore a near-gate sheet with reviewed control points.
+    """Rescore a sheet with reviewed control points.
 
     The automatic ring stays unless the reviewed affine overlap is strictly
     higher and the axes stay within ``MAX_ANISOTROPY``. A sheet already at the
-    publish gate is left alone, and so is a sheet more than
-    ``_ANCHOR_IOU_BAND`` below it. The measured overlap is what gets stored.
+    publish gate is left alone. Inside ``[threshold - _ANCHOR_IOU_BAND,
+    threshold)`` any measured gain is kept. Below that band, the reviewed
+    affine replaces auto only when the measured overlap reaches ``threshold``.
+    The measured overlap is what gets stored.
     """
     if not sheets or not isinstance(reviewed, dict):
         return False
@@ -1052,7 +1054,7 @@ def _apply_near_gate_gcps(
         if sheet["page"].name != page_name:
             continue
         gate = float(sheet.get("gate_iou", sheet["registration"].iou))
-        if gate >= iou_threshold or gate < floor:
+        if gate >= iou_threshold:
             continue
         try:
             registration = registration_from_reviewed(
@@ -1070,6 +1072,8 @@ def _apply_near_gate_gcps(
         full_iou = _full_hydro_iou(trial, hydro_ring)
         new_gate = min(registration.iou, full_iou) if sheet["cut_fraction"] >= _PARTIAL_CUT else registration.iou
         if new_gate <= gate:
+            continue
+        if gate < floor and new_gate < iou_threshold:
             continue
         sheet["registration"] = registration
         sheet["full_iou"] = full_iou

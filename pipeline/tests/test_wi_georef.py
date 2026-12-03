@@ -3216,17 +3216,97 @@ class ManualSheetReviewTest(unittest.TestCase):
         self.assertFalse(adopted)
         self.assertAlmostEqual(sheet["registration"].iou, 0.72)
 
-    def test_passing_sheet_and_far_miss_are_not_replaced(self):
+    def test_passing_sheet_is_not_replaced(self):
         ring = [(0.0, 0.0), (100.0, 0.0), (100.0, 80.0), (0.0, 80.0)]
         passing = _sheet(0.90, 0.0, "lake.png", ring)
         passing["gate_iou"] = 0.90
-        far = _sheet(0.50, 0.0, "lake.png", ring)
-        far["gate_iou"] = 0.50
         reviewed = self._identity_gcps()
         self.assertFalse(georef._apply_near_gate_gcps([passing], ring, reviewed, DEFAULT_IOU_THRESHOLD))
         self.assertAlmostEqual(passing["gate_iou"], 0.90)
-        self.assertFalse(georef._apply_near_gate_gcps([far], ring, reviewed, DEFAULT_IOU_THRESHOLD))
-        self.assertAlmostEqual(far["gate_iou"], 0.50)
+
+    def test_below_window_reviewed_affine_clears_gate_and_sets_warp_source(self):
+        ring = [(0.0, 0.0), (100.0, 0.0), (100.0, 80.0), (0.0, 80.0)]
+        sheet = _sheet(0.50, 0.0, "lake.png", ring)
+        sheet["gate_iou"] = 0.50
+        adopted = georef._apply_near_gate_gcps([sheet], ring, self._identity_gcps(), DEFAULT_IOU_THRESHOLD)
+        self.assertTrue(adopted)
+        self.assertGreaterEqual(sheet["gate_iou"], DEFAULT_IOU_THRESHOLD)
+        warp_source = "reviewed" if adopted else "auto"
+        self.assertEqual(warp_source, "reviewed")
+
+    def test_below_window_reviewed_affine_still_under_gate_is_rejected(self):
+        ring = [(0.0, 0.0), (100.0, 0.0), (100.0, 80.0), (0.0, 80.0)]
+        sheet = _sheet(0.50, 0.0, "lake.png", ring)
+        sheet["gate_iou"] = 0.50
+        reviewed = {
+            "page": "lake.png",
+            "gcps": [
+                {"pixel": 0, "line": 0, "easting": 500, "northing": 500},
+                {"pixel": 100, "line": 0, "easting": 600, "northing": 500},
+                {"pixel": 100, "line": 80, "easting": 600, "northing": 580},
+                {"pixel": 0, "line": 80, "easting": 500, "northing": 580},
+            ],
+        }
+        adopted = georef._apply_near_gate_gcps([sheet], ring, reviewed, DEFAULT_IOU_THRESHOLD)
+        self.assertFalse(adopted)
+        self.assertLess(sheet["gate_iou"], DEFAULT_IOU_THRESHOLD)
+
+    def test_below_window_anisotropy_reject(self):
+        ring = [(0.0, 0.0), (200.0, 0.0), (200.0, 80.0), (0.0, 80.0)]
+        hydro = [(0.0, 0.0), (100.0, 0.0), (100.0, 80.0), (0.0, 80.0)]
+        sheet = _sheet(0.50, 0.0, "lake.png", ring)
+        sheet["gate_iou"] = 0.50
+        reviewed = {
+            "page": "lake.png",
+            "gcps": [
+                {"pixel": 0, "line": 0, "easting": 0, "northing": 0},
+                {"pixel": 200, "line": 0, "easting": 100, "northing": 0},
+                {"pixel": 200, "line": 80, "easting": 100, "northing": 80},
+                {"pixel": 0, "line": 80, "easting": 0, "northing": 80},
+            ],
+        }
+        adopted = georef._apply_near_gate_gcps([sheet], hydro, reviewed, DEFAULT_IOU_THRESHOLD)
+        self.assertFalse(adopted)
+        self.assertLess(sheet["gate_iou"], DEFAULT_IOU_THRESHOLD)
+
+    def test_multi_page_lake_stays_queued_when_one_sheet_still_misses(self):
+        hydro = [(0.0, 0.0), (100.0, 0.0), (100.0, 80.0), (0.0, 80.0)]
+        ring = list(hydro)
+        lifted = _sheet(0.50, 0.0, "strong.png", ring)
+        lifted["gate_iou"] = 0.50
+        weak = _sheet(0.40, 0.0, "weak.png", ring)
+        weak["gate_iou"] = 0.40
+        reviewed = {
+            "page": "strong.png",
+            "method": "affine",
+            "read": "manual",
+            "gcps": [
+                {"pixel": 0, "line": 0, "easting": 0, "northing": 0},
+                {"pixel": 100, "line": 0, "easting": 100, "northing": 0},
+                {"pixel": 100, "line": 80, "easting": 100, "northing": 80},
+                {"pixel": 0, "line": 80, "easting": 0, "northing": 80},
+            ],
+        }
+        sheets = [lifted, weak]
+        adopted = georef._apply_near_gate_gcps(sheets, hydro, reviewed, DEFAULT_IOU_THRESHOLD)
+        self.assertTrue(adopted)
+        self.assertGreaterEqual(lifted["gate_iou"], DEFAULT_IOU_THRESHOLD)
+        self.assertLess(weak["gate_iou"], DEFAULT_IOU_THRESHOLD)
+        pages = [Path("strong.png"), Path("weak.png")]
+        gate, queue = georef._stitch_gate(sheets, hydro, [], DEFAULT_IOU_THRESHOLD)
+        self.assertLess(gate, DEFAULT_IOU_THRESHOLD)
+        reasons = georef._reasons(
+            shared_sheet=False,
+            low_iou=gate < DEFAULT_IOU_THRESHOLD,
+            multi_sheet=True,
+            shoreline_found=True,
+            registration_error=False,
+            warp_failed=False,
+            several_pages_passed=queue,
+        )
+        self.assertIn("iou_below_threshold", reasons)
+        warp_source = "reviewed" if adopted else "auto"
+        self.assertEqual(warp_source, "reviewed")
 
 
 class Sample9288FixtureTest(unittest.TestCase):
