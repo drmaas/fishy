@@ -9,24 +9,14 @@
   "review_minutes": 22,
   "labels": [
     {
-      "pixel": [402.0, 426.5],
+      "pixel": [1050.0, 620.0],
       "value": 5,
-      "confidence": 0.67
+      "confidence": 0.9
     },
     {
-      "pixel": [2130.5, 870.0],
-      "value": 5,
-      "confidence": 0.99
-    },
-    {
-      "pixel": [189.0, 354.5],
-      "value": 8,
-      "confidence": 0.99
-    },
-    {
-      "pixel": [326.5, 630.5],
-      "value": 8,
-      "confidence": 0.87
+      "pixel": [795.5, 545.0],
+      "value": 10,
+      "confidence": 0.9
     },
     {
       "pixel": [758.5, 584.0],
@@ -36,16 +26,6 @@
     {
       "pixel": [1933.5, 604.0],
       "value": 20,
-      "confidence": 0.99
-    },
-    {
-      "pixel": [2122.5, 907.0],
-      "value": 20,
-      "confidence": 0.99
-    },
-    {
-      "pixel": [201.5, 789.0],
-      "value": 25,
       "confidence": 0.99
     },
     {
@@ -59,22 +39,7 @@
       "confidence": 0.99
     },
     {
-      "pixel": [2123.5, 945.5],
-      "value": 25,
-      "confidence": 0.99
-    },
-    {
-      "pixel": [291.5, 1568.0],
-      "value": 30,
-      "confidence": 0.99
-    },
-    {
       "pixel": [1246.5, 775.5],
-      "value": 30,
-      "confidence": 0.99
-    },
-    {
-      "pixel": [2123.5, 983.5],
       "value": 30,
       "confidence": 0.99
     },
@@ -89,24 +54,9 @@
       "confidence": 0.67
     },
     {
-      "pixel": [2123.5, 1019.5],
-      "value": 35,
-      "confidence": 0.99
-    },
-    {
       "pixel": [1824.5, 1677.5],
       "value": 38,
       "confidence": 0.92
-    },
-    {
-      "pixel": [2121.0, 1056.5],
-      "value": 40,
-      "confidence": 0.99
-    },
-    {
-      "pixel": [1690.5, 1692.5],
-      "value": 45,
-      "confidence": 0.99
     }
   ],
   "sheets": [
