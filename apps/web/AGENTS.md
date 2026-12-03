@@ -12,6 +12,7 @@ Use this file when you edit the site, the Worker, or `lib/`.
 - Do not fetch MapTiler from a component. The browser calls `/api/config` and, only when that payload says a key exists, `/api/basemap/style.json` or `/api/basemap/style-dark.json`.
 - Lake search, nearby outlines, and single-lake contours go through `/api/lakes*`. The Worker proxies `enterprise.gisdata.mn.gov` only, normalizes `depth_ft`, and caches successful responses for a day with the Cache API. Do not log upstream URLs. Do not commit survey extracts.
 - `MAPTILER_API_KEY` stays a Worker secret. `/api/config` returns `maptiler: true` and no key. The proxy allowlist is the outdoor style, outdoor and shared sprites, TileJSON, tiles (with or without an extension), and glyphs. Rewritten JSON keeps `{z}` style placeholders and must not contain the key. Do not cache error responses. Do not follow upstream redirects.
+- `/api/basemap/upstream/*` requires same-site fetches on production hosts (`Sec-Fetch-Site` plus `Origin` or `Referer`). Local dev hosts skip that check. Optional `FISHY_BASEMAP_TRUSTED_HOSTS` adds more allowed hostnames. Optional `BASEMAP_UPSTREAM_RATE_LIMITER` enforces a per-IP cap; when the binding is missing, limiting is skipped so tests and bare local runs keep working.
 - Do not declare that secret in `wrangler.jsonc`. An empty key must still build.
 - Do not log upstream URLs.
 - Accept only `GET` and `HEAD` on `/api/*`.

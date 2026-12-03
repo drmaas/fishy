@@ -3,7 +3,10 @@ import worker from "./index";
 import { WI_CURRENT_POINTER_KEY } from "../lib/server/wi-r2";
 
 const KEY = "secret-key";
-const ENV = { MAPTILER_API_KEY: KEY };
+const RATE_LIMIT_ALLOW: RateLimit = {
+  limit: async () => ({ success: true }),
+};
+const ENV = { MAPTILER_API_KEY: KEY, BASEMAP_UPSTREAM_RATE_LIMITER: RATE_LIMIT_ALLOW } as Env;
 
 const WI_BUILD_ID = "20261123T043000Z";
 const WI_PREFIX = `wi/v1/${WI_BUILD_ID}`;
@@ -20,13 +23,21 @@ function mockR2Bucket(objects: Record<string, unknown>): R2Bucket {
   };
 }
 
-function call(path: string, env: Env = ENV): Promise<Response> {
-  return worker.fetch(new Request(`https://fishy.example${path}`), env);
+function call(
+  path: string,
+  env: Env = ENV,
+  headers: Record<string, string> = {
+    "Sec-Fetch-Site": "same-origin",
+    Origin: "https://fishy.example",
+  },
+): Promise<Response> {
+  return worker.fetch(new Request(`https://fishy.example${path}`, { headers }), env);
 }
 
 function wiEnv(objects: Record<string, unknown>): Env {
   return {
     MAPTILER_API_KEY: KEY,
+    BASEMAP_UPSTREAM_RATE_LIMITER: RATE_LIMIT_ALLOW,
     FISHY_TILES: mockR2Bucket(objects),
     FISHY_CONTOURS_URL: "/samples/sample-pond.pmtiles",
     FISHY_TERRAIN_URL: "/samples/sample-pond-terrain.pmtiles",
@@ -234,6 +245,47 @@ afterEach(() => {
 });
 
 describe("maptiler worker proxy", () => {
+  it("rejects cross-site upstream proxy calls", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const response = await call("/api/basemap/upstream/tiles/v3/0/0/0.pbf", ENV, {
+      "Sec-Fetch-Site": "cross-site",
+      Origin: "https://evil.example",
+    });
+    expect(response.status).toBe(403);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("rejects origin-less upstream proxy calls on a production host", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const response = await call("/api/basemap/upstream/tiles/v3/0/0/0.pbf", ENV, {});
+    expect(response.status).toBe(403);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("returns 429 when the upstream rate limit binding rejects the client", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const limiter: RateLimit = {
+      limit: async () => ({ success: false }),
+    };
+    const response = await call(
+      "/api/basemap/upstream/tiles/v3/0/0/0.pbf",
+      {
+        ...ENV,
+        BASEMAP_UPSTREAM_RATE_LIMITER: limiter,
+      } as Env,
+      {
+        "Sec-Fetch-Site": "same-origin",
+        Origin: "https://fishy.example",
+        "CF-Connecting-IP": "203.0.113.44",
+      },
+    );
+    expect(response.status).toBe(429);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("rejects geocoding before the upstream request", async () => {
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
@@ -335,7 +387,7 @@ describe("maptiler worker proxy", () => {
           });
         }),
       );
-      const response = await worker.fetch(new Request(`https://fishy.example${path}`), ENV);
+      const response = await call(path, ENV);
       const out = new Uint8Array(await response.arrayBuffer());
       expect(response.status).toBe(200);
       expect(out).toEqual(body);

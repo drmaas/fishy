@@ -11,6 +11,8 @@ export interface FishyEnv {
   FISHY_TERRAIN_URL?: string;
   FISHY_HILLSHADE_URL?: string;
   MAPTILER_API_KEY?: string;
+  /** Comma-separated hostnames that may call the MapTiler upstream proxy (in addition to the request host). */
+  FISHY_BASEMAP_TRUSTED_HOSTS?: string;
 }
 
 const DEFAULTS = {
