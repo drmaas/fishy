@@ -81,7 +81,7 @@ class AssignDepthTest(unittest.TestCase):
             [outer, inner],
             [
                 Label(x=10, y=50, depth_ft=5, confidence=0.9),
-                Label(x=50, y=32, depth_ft=10, confidence=0.9),
+                Label(x=50, y=200, depth_ft=10, confidence=0.9),
                 Label(x=200, y=50, depth_ft=15, confidence=0.9),
             ],
             _shore(),
@@ -93,6 +93,56 @@ class AssignDepthTest(unittest.TestCase):
         inner_tag = next(line for line in assignment.features if line.closed and line.depth_ft == 10)
         self.assertFalse(inner_tag.needs_review)
         self.assertNotIn(20, _depths(assignment))
+
+    def test_high_confidence_stray_depth_flags_label_conflict(self):
+        stroke = Line(coords=((0, 50), (120, 50)), closed=False)
+        assignment = assign_depths(
+            [stroke],
+            [
+                Label(x=20, y=50, depth_ft=10, confidence=0.9),
+                Label(x=40, y=50, depth_ft=10, confidence=0.9),
+                Label(x=80, y=50, depth_ft=15, confidence=0.3),
+                Label(x=100, y=50, depth_ft=20, confidence=0.9),
+            ],
+            _shore(),
+            max_depth_ft=40,
+            snap_m=60,
+            join_gap_m=0,
+        )
+        tag = next(line for line in assignment.features if not line.closed and line.source == "label")
+        self.assertTrue(tag.needs_review)
+        self.assertEqual(tag.reason, "label_conflict")
+        self.assertEqual(tag.depth_ft, 10)
+
+    def test_one_to_one_label_tie_is_deterministic_and_needs_review(self):
+        stroke = Line(coords=((0, 50), (120, 50)), closed=False)
+        labels = [
+            Label(x=30, y=50, depth_ft=10, confidence=0.9),
+            Label(x=90, y=50, depth_ft=20, confidence=0.9),
+        ]
+        first = assign_depths(
+            [stroke],
+            labels,
+            _shore(),
+            max_depth_ft=40,
+            snap_m=60,
+            join_gap_m=0,
+        )
+        second = assign_depths(
+            [stroke],
+            list(reversed(labels)),
+            _shore(),
+            max_depth_ft=40,
+            snap_m=60,
+            join_gap_m=0,
+        )
+        tag_first = next(line for line in first.features if not line.closed and line.source == "label")
+        tag_second = next(line for line in second.features if not line.closed and line.source == "label")
+        self.assertTrue(tag_first.needs_review)
+        self.assertEqual(tag_first.reason, "label_conflict")
+        self.assertEqual(tag_first.depth_ft, 10)
+        self.assertEqual(tag_second.depth_ft, 10)
+        self.assertEqual(tag_first.depth_ft, tag_second.depth_ft)
 
     def test_open_stroke_label_conflict_matches_closed_rings(self):
         stroke = Line(coords=((0, 50), (120, 50)), closed=False)
@@ -919,6 +969,53 @@ class CarriedIntervalMergeTest(unittest.TestCase):
 
 
 class StrokeJoinTest(unittest.TestCase):
+    def test_unselected_cross_depth_candidate_does_not_forbid_same_depth_chain(self):
+        from fishy_pipeline.states.wi.depth_tag import _forbidden_join_components
+
+        open_ids = [0, 1, 2, 3]
+        depth_sets = [
+            frozenset({10}),
+            frozenset(),
+            frozenset({10}),
+            frozenset({20}),
+        ]
+        # Greedy matching joins only the 10 ft bridge; an unselected edge to 20 ft remains a candidate.
+        links = {(1, 1): (2, 0), (2, 0): (1, 1), (0, 1): (1, 0), (1, 0): (0, 1)}
+        candidates = [
+            (0.0, 0.0, 0, 1, 1, 0),
+            (1.0, 0.0, 1, 1, 2, 0),
+            (1.0, 0.0, 1, 0, 3, 0),
+        ]
+        parent = {index: index for index in open_ids}
+
+        def find(index: int) -> int:
+            root = index
+            while parent[root] != root:
+                parent[root] = parent[parent[root]]
+                root = parent[root]
+            return root
+
+        def union(left: int, right: int) -> None:
+            root_left = find(left)
+            root_right = find(right)
+            if root_left != root_right:
+                parent[root_right] = root_left
+
+        for _gap, _angle, left, _left_end, right, _right_end in candidates:
+            if left != right:
+                union(left, right)
+        groups: dict[int, set[int]] = {}
+        for index in open_ids:
+            groups.setdefault(find(index), set()).add(index)
+        forbidden_from_candidates: set[int] = set()
+        for members in groups.values():
+            label_depths = set().union(*(depth_sets[member] for member in members))
+            if len(label_depths) > 1:
+                forbidden_from_candidates.update(members)
+
+        self.assertEqual(forbidden_from_candidates, set(open_ids))
+        self.assertEqual(_forbidden_join_components(open_ids, links, depth_sets), set())
+
     def test_aligned_gap_joins_when_both_sides_share_a_depth(self):
         left = Line(coords=((20, 50), (40, 50), (55, 50)), closed=False)
         right = Line(coords=((68, 50), (90, 50), (110, 50)), closed=False)
