@@ -14,6 +14,11 @@
       "confidence": 0.99
     },
     {
+      "pixel": [687.0, 601.0],
+      "value": 10,
+      "confidence": 0.99
+    },
+    {
       "pixel": [1010.0, 662.0],
       "value": 15,
       "confidence": 0.95
@@ -36,6 +41,11 @@
     {
       "pixel": [1792.0, 812.0],
       "value": 25,
+      "confidence": 0.99
+    },
+    {
+      "pixel": [2429.0, 809.0],
+      "value": 10,
       "confidence": 0.99
     },
     {
