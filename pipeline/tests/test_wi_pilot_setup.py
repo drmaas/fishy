@@ -18,11 +18,11 @@ from fishy_pipeline.states.wi.pilot_setup import (
 
 class PilotSetupTest(unittest.TestCase):
     def test_pilot_wbic_count(self):
-        self.assertEqual(len(pilot_wbics()), 10)
+        self.assertEqual(len(pilot_wbics()), 11)
 
     def test_pilot_catalog_rows_match_labels(self):
         rows = pilot_catalog_rows()
-        self.assertEqual(len(rows), 10)
+        self.assertEqual(len(rows), 11)
         self.assertEqual({row.wbic for row in rows}, set(pilot_wbics()))
 
     def test_gcp_review_refuses_missing_manifest(self):
