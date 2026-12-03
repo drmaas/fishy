@@ -349,7 +349,7 @@ def join_open_strokes(
         links[(right, right_end)] = (left, left_end)
         used.add((left, left_end))
         used.add((right, right_end))
-    forbidden_merge = _forbidden_join_components(open_ids, candidates, depth_sets)
+    forbidden_merge = _forbidden_join_components(open_ids, links, depth_sets)
     consumed: set[int] = set()
     output: list[Line | None] = [None] * len(lines)
 
@@ -399,10 +399,10 @@ def join_open_strokes(
 
 def _forbidden_join_components(
     open_ids: list[int],
-    candidates: list[tuple[float, float, int, int, int, int]],
+    links: dict[tuple[int, int], tuple[int, int]],
     depth_sets: list[frozenset[int]],
 ) -> set[int]:
-    """Stroke indices that must not merge: the join graph would bridge two labeled depths."""
+    """Stroke indices that must not merge: a selected join bridges two labeled depths."""
     parent = {index: index for index in open_ids}
     nodes = set(open_ids)
 
@@ -421,8 +421,13 @@ def _forbidden_join_components(
         if root_left != root_right:
             parent[root_right] = root_left
 
-    for _gap, _angle, left, _left_end, right, _right_end in candidates:
-        if left in nodes and right in nodes and left != right:
+    merged_edges: set[tuple[int, int]] = set()
+    for (left, _left_end), (right, _right_end) in links.items():
+        if left == right:
+            continue
+        merged_edges.add((min(left, right), max(left, right)))
+    for left, right in merged_edges:
+        if left in nodes and right in nodes:
             union(left, right)
     groups: dict[int, set[int]] = {}
     for index in open_ids:
@@ -922,19 +927,21 @@ def _label_summary(pairs: list[tuple[int, float]]) -> tuple[int, float, bool] | 
     counts: dict[int, list[float]] = {}
     for depth, confidence in pairs:
         counts.setdefault(depth, []).append(confidence)
-    ranked = sorted(counts.items(), key=lambda item: len(item[1]), reverse=True)
-    depth, confidences = ranked[0]
+    ranked = sorted(counts.items(), key=lambda item: (-len(item[1]), item[0]))
+    top_count = len(ranked[0][1])
+    leaders = [item for item in ranked if len(item[1]) == top_count]
     conflict = False
-    if len(ranked) > 1:
-        second_depth, second_confs = ranked[1]
-        second_count = len(second_confs)
-        if second_depth != depth:
-            if second_count >= 2:
+    if len(leaders) > 1:
+        conflict = True
+        depth, confidences = leaders[0]
+    else:
+        depth, confidences = ranked[0]
+        for _other_depth, other_confs in ranked[1:]:
+            other_count = len(other_confs)
+            if other_count >= 2:
                 conflict = True
-            elif second_count == 1 and second_confs[0] >= 0.5:
+            elif other_count == 1 and other_confs[0] >= 0.5:
                 conflict = True
-        elif second_count >= 2 and second_count >= LABEL_CONFLICT_RATIO * len(confidences):
-            conflict = True
     mean_conf = sum(confidences) / len(confidences)
     return depth, mean_conf, conflict
 
