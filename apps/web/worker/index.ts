@@ -1,4 +1,9 @@
 import {
+  basemapUpstreamRateLimited,
+  basemapUpstreamSiteAllowed,
+  type BasemapRateLimitEnv,
+} from "../lib/server/basemap-guard";
+import {
   cacheControlForStatus,
   exposesMaptilerSecret,
   exposesMaptilerSecretBytes,
@@ -75,6 +80,10 @@ export default {
       }
       if (url.pathname.startsWith("/api/basemap/upstream/")) {
         if (!key) return text("basemap unavailable", 404);
+        if (!basemapUpstreamSiteAllowed(request, url, env)) return text("forbidden", 403);
+        if (await basemapUpstreamRateLimited(request, env as BasemapRateLimitEnv)) {
+          return text("rate limit exceeded", 429);
+        }
         return proxyUpstream(request, url, key);
       }
       return text("not found", 404);

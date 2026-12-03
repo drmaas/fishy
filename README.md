@@ -23,6 +23,10 @@ Open http://localhost:5173. The map starts on Minnesota. Search for a lake such 
 
 OpenFreeMap is the default basemap and needs no key. To use MapTiler instead, copy `apps/web/.dev.vars.example` to `apps/web/.dev.vars` and set `MAPTILER_API_KEY`. Do not commit that file.
 
+In the [MapTiler Cloud](https://cloud.maptiler.com/) dashboard, restrict that API key to your deployment origins and HTTP referrers (for example `https://your-domain.example/*`). The Worker still proxies tiles so the key never ships to the browser, but referrer restrictions add another layer if someone bypasses the Worker’s same-site checks.
+
+Optional vars on the Worker: `FISHY_BASEMAP_TRUSTED_HOSTS` (comma-separated hostnames allowed to call `/api/basemap/upstream/*`, in addition to the request host). Per-IP rate limiting uses the `BASEMAP_UPSTREAM_RATE_LIMITER` binding in `apps/web/wrangler.jsonc` when present; remove or adjust the `ratelimits` entry if your account has not created that namespace yet.
+
 Point the depth layers at R2 by changing `FISHY_CONTOURS_URL`, `FISHY_TERRAIN_URL`, and `FISHY_HILLSHADE_URL` in `apps/web/wrangler.jsonc` (public URLs only) or with `wrangler secret` / `.dev.vars` overrides. Those values are tile URLs, not credentials.
 
 ## Run the pipeline
