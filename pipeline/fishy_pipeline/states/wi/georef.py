@@ -851,11 +851,15 @@ def _score_sheet_pages(
         if window is not None:
             masked = _blank_outside_window(image, window)
             alt, alt_error = _picked_basins(masked, page_raster, hydro_ring, gcp_count)
-            if _window_trace_wins(picked, alt, hydro_ring):
+            if alt:
+                # A reviewer shore_window names this waterbody's basin. Trace only
+                # inside it unless masking found no figure.
                 image = masked
                 picked = alt
                 if alt_error is not None:
                     page_error = alt_error
+            elif not picked and alt_error is not None:
+                page_error = alt_error
         if road_lines and picked:
             picked = _apply_vector_road_mask(
                 image,
@@ -1796,12 +1800,43 @@ def _anchor_ink_area(row: dict) -> tuple[float, float]:
     return ink, float(fraction)
 
 
+def _hydro_centroid(ring: list[tuple[float, float]]) -> tuple[float, float]:
+    count = len(ring)
+    if count < 1:
+        return (0.0, 0.0)
+    return (
+        sum(point[0] for point in ring) / count,
+        sum(point[1] for point in ring) / count,
+    )
+
+
+def _mapped_centroid(row: dict) -> tuple[float, float]:
+    registration = row["registration"]
+    project = registration.affine.apply if registration.method == "affine" else registration.tps.apply
+    ring = row.get("ring") or []
+    if not ring:
+        return (0.0, 0.0)
+    mapped = [project(col, line) for col, line in ring]
+    return _hydro_centroid(mapped)
+
+
+def _centroid_offset(row: dict, hydro_ring: list[tuple[float, float]]) -> float:
+    """Distance from a mapped ring's center to this WBIC's hydro polygon."""
+    hx, hy = _hydro_centroid(list(hydro_ring))
+    mx, my = _mapped_centroid(row)
+    span = _centroid_span(list(hydro_ring))
+    if span <= 0:
+        return 0.0
+    return math.hypot(mx - hx, my - hy) / span
+
+
 def _choose_anchor(candidates: list[dict], hydro_ring: list[tuple[float, float]]) -> dict:
     """Above 0.74, ink and area decide only inside a tenth of overlap.
 
     A wider gap keeps the higher score. Big Muskellunge's 0.902 spline stays
     ahead of a 0.779 affine ring. Allequash's 0.022 gap still picks the inkier
-    ring. Below the band, a wide overlap gap still wins.
+    ring. Below the band, a wide overlap gap still wins. A second waterbody on
+    the sheet centers away from this hydro polygon and loses ties in that band.
     """
     candidates = _drop_margin_enclosures(candidates)
     scored = [(_publish_gate(row, hydro_ring), row) for row in candidates]
@@ -1810,10 +1845,21 @@ def _choose_anchor(candidates: list[dict], hydro_ring: list[tuple[float, float]]
         best_gate = max(pair[0] for pair in above)
         close = [pair for pair in above if best_gate - pair[0] <= _ANCHOR_IOU_BAND]
         if len(close) > 1:
-            return max(close, key=lambda pair: _anchor_ink_area(pair[1]))[1]
+            return min(
+                close,
+                key=lambda pair: (_centroid_offset(pair[1], hydro_ring), -_anchor_ink_area(pair[1])[0]),
+            )[1]
         return max(above, key=lambda pair: pair[0])[1]
     best_gate = max(pair[0] for pair in scored)
     band = [pair for pair in scored if best_gate - pair[0] < _ANCHOR_IOU_BAND]
+    if len(band) > 1:
+        offsets = [_centroid_offset(pair[1], hydro_ring) for pair in band]
+        nearest = min(offsets)
+        band = [
+            pair
+            for pair, offset in zip(band, offsets, strict=True)
+            if offset <= nearest + 0.08
+        ]
     return max(band, key=lambda pair: (_figure_quality(pair[1]), pair[0]))[1]
 
 

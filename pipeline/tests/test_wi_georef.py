@@ -37,9 +37,11 @@ from fishy_pipeline.states.wi.shoreline import (
     extract_shoreline,
     extract_shoreline_candidates,
     extract_shoreline_figures,
+    _color_fill_shore_figures,
     _dark_mask,
     _has_reversal,
     _hole_shore_pixels,
+    _is_colored_bathymetry_pixel,
     _ring_boxiness,
     _ring_straightness,
     _road_like_ring,
@@ -2525,6 +2527,72 @@ class RoadCenterlineTest(unittest.TestCase):
         self.assertAlmostEqual(row, 40.0)
 
 
+class TraceRegisterImprovementsTest(unittest.TestCase):
+    def test_colored_depth_fill_yields_a_shore_figure(self):
+        width, height = 320, 240
+        rgb = bytearray([255]) * (width * height * 3)
+        for y in range(50, 190):
+            for x in range(60, 260):
+                depth = max(0.0, 1.0 - ((x - 60) / 200 + (y - 50) / 140) / 2)
+                blue = int(210 - 90 * depth)
+                green = int(230 - 110 * depth)
+                red = int(235 - 80 * depth)
+                index = (y * width + x) * 3
+                rgb[index : index + 3] = bytes((red, green, blue))
+        sample = (60 + 50 * width + 120) * 3
+        self.assertTrue(_is_colored_bathymetry_pixel(rgb[sample], rgb[sample + 1], rgb[sample + 2]))
+        image = RasterImage(width=width, height=height, rgb=bytes(rgb))
+        figures = _color_fill_shore_figures(image)
+        self.assertGreaterEqual(len(figures), 1)
+        xs = [point[0] for point in figures[0].ring]
+        self.assertLess(min(xs), 90)
+        self.assertGreater(max(xs), 220)
+
+    def test_gap_closed_figures_bridge_a_pond_channel(self):
+        width, height = 280, 200
+        rgb = bytearray([255]) * (width * height * 3)
+        west = [(50, 60), (110, 50), (120, 110), (60, 125)]
+        east = [(170, 65), (230, 60), (235, 115), (175, 120)]
+        channel = [(108, 88), (112, 90), (168, 90), (172, 88)]
+        _ink_polyline(rgb, width, west, close=True)
+        _ink_polyline(rgb, width, east, close=True)
+        _ink_polyline(rgb, width, channel, close=False)
+        for cx, cy in ((80, 80), (95, 95), (200, 85)):
+            index = (cy * width + cx) * 3
+            rgb[index : index + 3] = b"\x00\x00\x00"
+        image = RasterImage(width=width, height=height, rgb=bytes(rgb))
+        figures = extract_shoreline_figures(image)
+        spans = [georef._span_fraction(list(fig.ring), width, height) for fig in figures]
+        self.assertTrue(any(span > 0.45 for span in spans))
+
+    def test_choose_anchor_prefers_hydro_centered_ring(self):
+        hydro = [(100.0, 100.0), (200.0, 100.0), (200.0, 180.0), (100.0, 180.0)]
+        lake_ring = [(110.0, 110.0), (190.0, 110.0), (190.0, 170.0), (110.0, 170.0)]
+        foreign_ring = [(360.0, 360.0), (430.0, 360.0), (430.0, 420.0), (360.0, 420.0)]
+        foreign_hydro = [(350.0, 350.0), (440.0, 350.0), (440.0, 430.0), (350.0, 430.0)]
+        reg_lake = register_shoreline(lake_ring, hydro)
+        reg_foreign = register_shoreline(foreign_ring, foreign_hydro)
+        image = RasterImage(10, 10, bytes([255]) * 300)
+        lake = {
+            "registration": reg_lake,
+            "ink": 0.20,
+            "cut_fraction": 0.0,
+            "ring": lake_ring,
+            "area": 1000.0,
+            "image": image,
+        }
+        foreign = {
+            "registration": reg_foreign,
+            "ink": 0.20,
+            "cut_fraction": 0.0,
+            "ring": foreign_ring,
+            "area": 1000.0,
+            "image": image,
+        }
+        self.assertGreater(foreign["registration"].iou, lake["registration"].iou)
+        self.assertIs(georef._choose_anchor([foreign, lake], hydro), lake)
+
+
 class CartographicLineTest(unittest.TestCase):
     def test_section_line_across_a_lake_is_cleared_and_the_basin_stays_shut(self):
         width, height = 180, 140
@@ -3149,7 +3217,7 @@ class ManualSheetReviewTest(unittest.TestCase):
             set(),
         )
 
-    def test_window_trace_does_not_replace_a_higher_score(self):
+    def test_window_trace_wins_helper_still_compares_scores(self):
         ring = [(0.0, 0.0), (100.0, 0.0), (100.0, 80.0), (0.0, 80.0)]
         low = _sheet(0.40, 0.0, "a.png", ring)
         high = _sheet(0.80, 0.0, "a.png", ring)
@@ -3157,6 +3225,40 @@ class ManualSheetReviewTest(unittest.TestCase):
         self.assertTrue(georef._window_trace_wins([low], [high], ring))
         self.assertFalse(georef._window_trace_wins([high], [], ring))
         self.assertTrue(georef._window_trace_wins([], [high], ring))
+
+    def test_shore_window_trace_beats_full_page_basin(self):
+        width, height = 400, 300
+        rgb = bytearray([255]) * (width * height * 3)
+        left = [(40, 60), (90, 45), (120, 90), (70, 130), (35, 100)]
+        right = [(260, 70), (340, 65), (350, 140), (270, 150)]
+        _ink_polyline(rgb, width, left, close=True)
+        _ink_polyline(rgb, width, right, close=True)
+        for cx, cy in ((75, 80), (95, 95), (60, 110)):
+            index = (cy * width + cx) * 3
+            rgb[index : index + 3] = b"\x00\x00\x00"
+        image = RasterImage(width=width, height=height, rgb=bytes(rgb))
+        hydro = [(float(x), float(y)) for x, y in left]
+        window = (0.0, 0.0, 0.55, 1.0)
+        with tempfile.TemporaryDirectory() as tmp:
+            page = Path(tmp) / "sheet.png"
+            write_png(page, image)
+            full, _ = georef._picked_basins(image, page, hydro, 8)
+            masked = georef._blank_outside_window(image, window)
+            windowed, _ = georef._picked_basins(masked, page, hydro, 8)
+            self.assertTrue(full and windowed)
+            pages = [page]
+            notes_window = [{"page": page.name, "role": "bathymetry", "shore_window": list(window), "read": "manual"}]
+            sheets, _error = georef._score_sheet_pages(
+                pages,
+                hydro_ring=hydro,
+                gcp_count=8,
+                windows=georef._shore_windows(notes_window, pages),
+            )
+            self.assertEqual(len(sheets), 1)
+            chosen = georef._ring_centroid(sheets[0]["ring"])
+            left_cx = sum(p[0] for p in left) / len(left)
+            right_cx = sum(p[0] for p in right) / len(right)
+            self.assertLess(abs(chosen[0] - left_cx), abs(chosen[0] - right_cx))
 
     def _identity_gcps(self) -> dict:
         return {
