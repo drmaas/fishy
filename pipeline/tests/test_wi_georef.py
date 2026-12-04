@@ -24,6 +24,7 @@ from fishy_pipeline.states.wi.register import (
     polygon_iou,
     prepare_control_points,
     register_shoreline,
+    registration_from_reviewed,
     union_polygon_iou,
 )
 from fishy_pipeline.states.wi import register as wi_register
@@ -3171,6 +3172,21 @@ class ManualSheetReviewTest(unittest.TestCase):
             ],
         }
 
+    def _partial_below_gate_gcps(self) -> dict:
+        """Uniform scale short of 0.75: better than auto at 0.50, still below the publish gate."""
+        scale = 0.828
+        return {
+            "page": "lake.png",
+            "method": "affine",
+            "read": "manual",
+            "gcps": [
+                {"pixel": 0, "line": 0, "easting": 0, "northing": 0},
+                {"pixel": 100, "line": 0, "easting": 100 * scale, "northing": 0},
+                {"pixel": 100, "line": 80, "easting": 100 * scale, "northing": 80 * scale},
+                {"pixel": 0, "line": 80, "easting": 0, "northing": 80 * scale},
+            ],
+        }
+
     def test_near_gate_gcps_adopt_a_higher_affine(self):
         ring = [(0.0, 0.0), (100.0, 0.0), (100.0, 80.0), (0.0, 80.0)]
         sheet = _sheet(0.72, 0.0, "lake.png", ring)
@@ -3231,24 +3247,29 @@ class ManualSheetReviewTest(unittest.TestCase):
         adopted = georef._apply_near_gate_gcps([sheet], ring, self._identity_gcps(), DEFAULT_IOU_THRESHOLD)
         self.assertTrue(adopted)
         self.assertGreaterEqual(sheet["gate_iou"], DEFAULT_IOU_THRESHOLD)
-        warp_source = "reviewed" if adopted else "auto"
-        self.assertEqual(warp_source, "reviewed")
 
     def test_below_window_reviewed_affine_still_under_gate_is_rejected(self):
         ring = [(0.0, 0.0), (100.0, 0.0), (100.0, 80.0), (0.0, 80.0)]
         sheet = _sheet(0.50, 0.0, "lake.png", ring)
         sheet["gate_iou"] = 0.50
-        reviewed = {
-            "page": "lake.png",
-            "gcps": [
-                {"pixel": 0, "line": 0, "easting": 500, "northing": 500},
-                {"pixel": 100, "line": 0, "easting": 600, "northing": 500},
-                {"pixel": 100, "line": 80, "easting": 600, "northing": 580},
-                {"pixel": 0, "line": 80, "easting": 500, "northing": 580},
-            ],
-        }
+        reviewed = self._partial_below_gate_gcps()
+        auto_gate = sheet["gate_iou"]
+        points = [
+            GroundControlPoint(
+                pixel=float(item["pixel"]),
+                line=float(item["line"]),
+                easting=float(item["easting"]),
+                northing=float(item["northing"]),
+            )
+            for item in reviewed["gcps"]
+        ]
+        trial = registration_from_reviewed(ring, ring, points, method="affine")
+        self.assertGreater(trial.iou, auto_gate)
+        self.assertLess(trial.iou, DEFAULT_IOU_THRESHOLD)
+        self.assertLessEqual(anisotropy(trial.affine), MAX_ANISOTROPY)
         adopted = georef._apply_near_gate_gcps([sheet], ring, reviewed, DEFAULT_IOU_THRESHOLD)
         self.assertFalse(adopted)
+        self.assertAlmostEqual(sheet["gate_iou"], auto_gate)
         self.assertLess(sheet["gate_iou"], DEFAULT_IOU_THRESHOLD)
 
     def test_below_window_anisotropy_reject(self):
@@ -3292,7 +3313,6 @@ class ManualSheetReviewTest(unittest.TestCase):
         self.assertTrue(adopted)
         self.assertGreaterEqual(lifted["gate_iou"], DEFAULT_IOU_THRESHOLD)
         self.assertLess(weak["gate_iou"], DEFAULT_IOU_THRESHOLD)
-        pages = [Path("strong.png"), Path("weak.png")]
         gate, queue = georef._stitch_gate(sheets, hydro, [], DEFAULT_IOU_THRESHOLD)
         self.assertLess(gate, DEFAULT_IOU_THRESHOLD)
         reasons = georef._reasons(
@@ -3305,8 +3325,6 @@ class ManualSheetReviewTest(unittest.TestCase):
             several_pages_passed=queue,
         )
         self.assertIn("iou_below_threshold", reasons)
-        warp_source = "reviewed" if adopted else "auto"
-        self.assertEqual(warp_source, "reviewed")
 
 
 class Sample9288FixtureTest(unittest.TestCase):
