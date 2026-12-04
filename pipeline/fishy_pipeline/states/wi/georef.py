@@ -852,10 +852,27 @@ def _score_sheet_pages(
             masked = _blank_outside_window(image, window)
             alt, alt_error = _picked_basins(masked, page_raster, hydro_ring, gcp_count)
             if alt:
-                # A reviewer shore_window names this waterbody's basin. Trace only
-                # inside it unless masking found no figure.
-                image = masked
-                picked = alt
+                alt_best = max(alt, key=lambda row: _carto_published_score([row], hydro_ring) or 0.0)
+                if not picked:
+                    image = masked
+                    picked = alt
+                else:
+                    full_best = max(picked, key=lambda row: _carto_published_score([row], hydro_ring) or 0.0)
+                    use_window = _window_trace_wins(picked, alt, hydro_ring)
+                    if not use_window:
+                        full_centroid = _centroid_offset(full_best, hydro_ring)
+                        alt_centroid = _centroid_offset(alt_best, hydro_ring)
+                        # Prefer the windowed basin when it maps nearer this hydro polygon
+                        # but the published score is not far below the full-page trace.
+                        full_score = _carto_published_score(picked, hydro_ring) or 0.0
+                        alt_score = _carto_published_score(alt, hydro_ring) or 0.0
+                        use_window = (
+                            alt_centroid + 0.08 < full_centroid
+                            and alt_score + 0.12 >= full_score
+                        )
+                    if use_window:
+                        image = masked
+                        picked = alt
                 if alt_error is not None:
                     page_error = alt_error
             elif not picked and alt_error is not None:
