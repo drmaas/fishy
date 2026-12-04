@@ -91,6 +91,31 @@ CARTO_TICK_MAX_FRACTION = 0.045
 CARTO_CELL_STRAIGHTNESS = 0.72
 
 
+# Colored WI bathymetry posters use blue-green fills and contour ink, not only black strokes.
+_COLOR_CHROMA_MIN = 14
+_COLOR_BLUE_MARGIN = 8
+
+
+def _is_colored_bathymetry_pixel(red: int, green: int, blue: int) -> bool:
+    """True for depth-fill or contour ink on color survey sheets."""
+    luminance = (red + green + blue) // 3
+    if luminance >= 252:
+        return False
+    chroma = max(red, green, blue) - min(red, green, blue)
+    if chroma < _COLOR_CHROMA_MIN:
+        return False
+    if blue >= red + _COLOR_BLUE_MARGIN and blue >= green - 10:
+        return True
+    return False
+
+
+def prepare_trace_mask(image: RasterImage) -> bytearray:
+    """Ink mask with cased roads cleared before the first trace."""
+    mask = _dark_mask(image)
+    _clear_cased_roads(mask, image.width, image.height)
+    return mask
+
+
 def extract_shoreline(image: RasterImage) -> list[tuple[float, float]] | None:
     """Return an ordered outer shoreline in pixel coordinates, or None."""
     candidates = extract_shoreline_candidates(image)
@@ -115,8 +140,7 @@ def extract_shoreline_candidates(
     if width < 8 or height < 8:
         return []
     if road_mask is None:
-        mask = _dark_mask(image)
-        _clear_cased_roads(mask, width, height)
+        mask = prepare_trace_mask(image)
     else:
         mask = road_mask
     small, small_w, small_h, factor, frame = _trace_work_mask(mask, width, height, SHORE_MAX_SIDE)
@@ -976,14 +1000,14 @@ def extract_shoreline_figures(
     had road ink cleared. When it is omitted, the straight cased-road pass runs.
     """
     if road_mask is None:
-        mask = _dark_mask(image)
-        _clear_cased_roads(mask, image.width, image.height)
+        mask = prepare_trace_mask(image)
     else:
         mask = road_mask
     figures: list[ShoreFigure] = []
     for ring in extract_shoreline_candidates(image, mask):
         figures.append(ShoreFigure(tuple((float(x), float(y)) for x, y in ring), tuple(False for _ in ring)))
     figures.extend(_gap_closed_figures(image, mask))
+    figures.extend(_color_fill_shore_figures(image))
     return _dedup_figures(figures)[:8]
 
 
@@ -1028,12 +1052,59 @@ def _gap_closed_figures(image: RasterImage, road_mask: bytearray | None = None) 
                 for index, value in enumerate(hole):
                     if value:
                         union[index] = 1
-            bridged = _erode_mask(_dilate_mask(union, small_w, small_h, 6), small_w, small_h, 6)
-            ring = _trace_outer(bridged, small_w, small_h)
-            figure = _figure_from_work_ring(ring, factor, small_w, small_h, frame, width, height)
-            if figure is not None:
-                figures.append(figure)
+            for bridge in (4, 6, 9):
+                bridged = _erode_mask(_dilate_mask(union, small_w, small_h, bridge), small_w, small_h, bridge)
+                ring = _trace_outer(bridged, small_w, small_h)
+                figure = _figure_from_work_ring(ring, factor, small_w, small_h, frame, width, height)
+                if figure is not None:
+                    figures.append(figure)
+                    break
     return figures
+
+
+def _color_water_mask(image: RasterImage) -> bytearray:
+    """Pixels that belong to a color depth fill, for posters without ink shores."""
+    width = image.width
+    height = image.height
+    mask = bytearray(width * height)
+    rgb = image.rgb
+    for index in range(width * height):
+        offset = index * 3
+        if _is_colored_bathymetry_pixel(rgb[offset], rgb[offset + 1], rgb[offset + 2]):
+            mask[index] = 1
+    return mask
+
+
+def _color_fill_shore_figures(image: RasterImage) -> list[ShoreFigure]:
+    """Outer edge of a large color depth fill when ink tracing sees no closed shore."""
+    width = image.width
+    height = image.height
+    if width < 24 or height < 24:
+        return []
+    ink_outline = extract_shoreline_candidates(image)
+    if ink_outline and max(_span_fraction(ring, width, height) for ring in ink_outline) > 0.35:
+        return []
+    water = _color_water_mask(image)
+    if sum(water) < MIN_INTERIOR:
+        return []
+    small, small_w, small_h, factor = _shrink_mask(water, width, height, SHORE_WORK_SIDE)
+    if sum(small) < MIN_INTERIOR // 4:
+        return []
+    frame = _detect_frame(small, small_w, small_h)
+    filled = _dilate_mask(small, small_w, small_h, 2)
+    _labels, components = _label_components(filled, small_w, small_h)
+    if not components:
+        return []
+    best = max(components, key=len)
+    if len(best) < MIN_HOLE_FRACTION * small_w * small_h:
+        return []
+    region = bytearray(small_w * small_h)
+    for index in best:
+        region[index] = 1
+    ring = _trace_outer(region, small_w, small_h)
+    # Color fills often sit inside the neatline. Ignore the frame box here.
+    figure = _figure_from_work_ring(ring, factor, small_w, small_h, None, width, height)
+    return [figure] if figure is not None else []
 
 
 def _figure_from_work_ring(
