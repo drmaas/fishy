@@ -835,8 +835,10 @@ def _score_sheet_pages(
     """Best lake-scale figure on each page, or no entry when the page has none.
 
     ``windows`` are fractions of the page a reviewer marked as this waterbody.
-    The trace outside that window is kept only when it scores higher. A window
-    that misses the shore does not replace a better full-page trace.
+    The windowed trace replaces the full-page trace when it scores higher, or
+    when it maps at least 0.08 spans nearer the hydro centroid while giving up
+    no more than 0.12 IoU against the full-page trace. Outside that fallback,
+    a window that misses the shore does not replace a better full-page trace.
     """
     sheets: list[dict] = []
     page_error: str | None = None
@@ -873,8 +875,8 @@ def _score_sheet_pages(
                     if use_window:
                         image = masked
                         picked = alt
-                if alt_error is not None:
-                    page_error = alt_error
+                        if alt_error is not None:
+                            page_error = alt_error
             elif not picked and alt_error is not None:
                 page_error = alt_error
         if road_lines and picked:
@@ -1848,12 +1850,13 @@ def _centroid_offset(row: dict, hydro_ring: list[tuple[float, float]]) -> float:
 
 
 def _choose_anchor(candidates: list[dict], hydro_ring: list[tuple[float, float]]) -> dict:
-    """Above 0.74, ink and area decide only inside a tenth of overlap.
+    """Above 0.74, nearest mapped center then ink only inside a tenth of overlap.
 
     A wider gap keeps the higher score. Big Muskellunge's 0.902 spline stays
     ahead of a 0.779 affine ring. Allequash's 0.022 gap still picks the inkier
-    ring. Below the band, a wide overlap gap still wins. A second waterbody on
-    the sheet centers away from this hydro polygon and loses ties in that band.
+    ring when both centers match. Below the band, a wide overlap gap still wins.
+    Rings more than 0.08 spans from the nearest candidate are dropped before the
+    below-band pick.
     """
     candidates = _drop_margin_enclosures(candidates)
     scored = [(_publish_gate(row, hydro_ring), row) for row in candidates]

@@ -38,6 +38,7 @@ from fishy_pipeline.states.wi.shoreline import (
     extract_shoreline_candidates,
     extract_shoreline_figures,
     _color_fill_shore_figures,
+    _gap_closed_figures,
     _dark_mask,
     _has_reversal,
     _hole_shore_pixels,
@@ -2534,9 +2535,9 @@ class TraceRegisterImprovementsTest(unittest.TestCase):
         for y in range(50, 190):
             for x in range(60, 260):
                 depth = max(0.0, 1.0 - ((x - 60) / 200 + (y - 50) / 140) / 2)
-                blue = int(210 - 90 * depth)
-                green = int(230 - 110 * depth)
-                red = int(235 - 80 * depth)
+                blue = int(220 - 40 * depth)
+                green = int(190 - 50 * depth)
+                red = int(120 - 30 * depth)
                 index = (y * width + x) * 3
                 rgb[index : index + 3] = bytes((red, green, blue))
         sample = (60 + 50 * width + 120) * 3
@@ -2591,6 +2592,159 @@ class TraceRegisterImprovementsTest(unittest.TestCase):
         }
         self.assertGreater(foreign["registration"].iou, lake["registration"].iou)
         self.assertIs(georef._choose_anchor([foreign, lake], hydro), lake)
+
+    def test_colored_bathymetry_pixel_accepts_blue_and_rejects_red_green(self):
+        self.assertTrue(_is_colored_bathymetry_pixel(80, 160, 210))
+        self.assertTrue(_is_colored_bathymetry_pixel(100, 200, 230))
+        self.assertFalse(_is_colored_bathymetry_pixel(200, 40, 40))
+        self.assertFalse(_is_colored_bathymetry_pixel(40, 160, 50))
+        self.assertFalse(_is_colored_bathymetry_pixel(255, 255, 255))
+
+    def test_extract_shoreline_figures_uses_color_fill_when_ink_lacks_a_shore(self):
+        width, height = 320, 240
+        rgb = bytearray([255]) * (width * height * 3)
+        for y in range(50, 190):
+            for x in range(60, 260):
+                depth = max(0.0, 1.0 - ((x - 60) / 200 + (y - 50) / 140) / 2)
+                blue = int(220 - 40 * depth)
+                green = int(190 - 50 * depth)
+                red = int(120 - 30 * depth)
+                index = (y * width + x) * 3
+                rgb[index : index + 3] = bytes((red, green, blue))
+        image = RasterImage(width=width, height=height, rgb=bytes(rgb))
+        figures = extract_shoreline_figures(image)
+        spans = [georef._span_fraction(list(fig.ring), width, height) for fig in figures]
+        self.assertTrue(any(span > 0.35 for span in spans))
+
+    def test_choose_anchor_above_band_prefers_nearer_center_at_near_full_band_gap(self):
+        hydro = [(100.0, 100.0), (200.0, 100.0), (200.0, 180.0), (100.0, 180.0)]
+        on_hydro = [(110.0, 110.0), (190.0, 110.0), (190.0, 170.0), (110.0, 170.0)]
+        off_sheet = [(360.0, 360.0), (430.0, 360.0), (430.0, 420.0), (360.0, 420.0)]
+        image = RasterImage(10, 10, bytes([255]) * 300)
+        higher = {
+            "registration": _registration(0.84),
+            "ink": 0.10,
+            "cut_fraction": 0.0,
+            "ring": off_sheet,
+            "area": 1000.0,
+            "image": image,
+        }
+        nearer = {
+            "registration": _registration(0.75),
+            "ink": 0.22,
+            "cut_fraction": 0.0,
+            "ring": on_hydro,
+            "area": 1000.0,
+            "image": image,
+        }
+        self.assertAlmostEqual(0.84 - 0.75, 0.09, places=2)
+        self.assertLessEqual(0.84 - 0.75, georef._ANCHOR_IOU_BAND)
+        self.assertGreater(georef._centroid_offset(higher, hydro), georef._centroid_offset(nearer, hydro))
+        self.assertIs(georef._choose_anchor([higher, nearer], hydro), nearer)
+
+    def test_choose_anchor_above_band_keeps_higher_iou_outside_band(self):
+        hydro = [(100.0, 100.0), (200.0, 100.0), (200.0, 180.0), (100.0, 180.0)]
+        on_hydro = [(110.0, 110.0), (190.0, 110.0), (190.0, 170.0), (110.0, 170.0)]
+        off_sheet = [(360.0, 360.0), (430.0, 360.0), (430.0, 420.0), (360.0, 420.0)]
+        image = RasterImage(10, 10, bytes([255]) * 300)
+        higher = {
+            "registration": _registration(0.86),
+            "ink": 0.10,
+            "cut_fraction": 0.0,
+            "ring": off_sheet,
+            "area": 1000.0,
+            "image": image,
+        }
+        nearer = {
+            "registration": _registration(0.75),
+            "ink": 0.22,
+            "cut_fraction": 0.0,
+            "ring": on_hydro,
+            "area": 1000.0,
+            "image": image,
+        }
+        self.assertGreater(0.86 - 0.75, georef._ANCHOR_IOU_BAND)
+        self.assertIs(georef._choose_anchor([higher, nearer], hydro), higher)
+
+    def test_choose_anchor_below_band_drops_far_centroid_candidate(self):
+        hydro = [(100.0, 100.0), (200.0, 100.0), (200.0, 180.0), (100.0, 180.0)]
+        on_hydro = [(110.0, 110.0), (190.0, 110.0), (190.0, 170.0), (110.0, 170.0)]
+        off_sheet = [(360.0, 360.0), (430.0, 360.0), (430.0, 420.0), (360.0, 420.0)]
+        image = RasterImage(10, 10, bytes([255]) * 300)
+        far_best = {
+            "registration": _registration(0.68),
+            "ink": 0.24,
+            "cut_fraction": 0.0,
+            "ring": off_sheet,
+            "area": 1000.0,
+            "image": image,
+        }
+        near_runner = {
+            "registration": _registration(0.67),
+            "ink": 0.20,
+            "cut_fraction": 0.0,
+            "ring": on_hydro,
+            "area": 1000.0,
+            "image": image,
+        }
+        self.assertLess(far_best["registration"].iou, NEAR_GATE_IOU)
+        self.assertGreater(georef._centroid_offset(far_best, hydro), georef._centroid_offset(near_runner, hydro) + 0.08)
+        self.assertIs(georef._choose_anchor([far_best, near_runner], hydro), near_runner)
+
+    def _gap_closed_figures_without_union(self, image: RasterImage):
+        width = image.width
+        height = image.height
+        mask = _dark_mask(image)
+        from fishy_pipeline.states.wi import shoreline as sl
+
+        sl._clear_cased_roads(mask, width, height)
+        small, small_w, small_h, factor = sl._shrink_mask(mask, width, height, sl.SHORE_WORK_SIDE)
+        frame = sl._detect_frame(small, small_w, small_h)
+        run_len = max(8, int(0.16 * max(small_w, small_h)))
+        sl._clear_long_runs(
+            small,
+            small_w,
+            small_h,
+            run_len,
+            keep=frame,
+            protect=sl._hole_shore_pixels(small, small_w, small_h, run_len, frame),
+        )
+        walled = sl._burn_walls(small, small_w, small_h, frame)
+        figures: list = []
+        for radius in (2, 3, 5):
+            closed = sl._dilate_mask(walled, small_w, small_h, radius)
+            holes = sl._large_holes(closed, small_w, small_h, frame)
+            if not holes:
+                continue
+            grow = max(1, radius - 1)
+            for hole, _area in holes[:3]:
+                expanded = sl._dilate_mask(hole, small_w, small_h, grow)
+                ring = sl._trace_outer(expanded, small_w, small_h)
+                figure = sl._figure_from_work_ring(ring, factor, small_w, small_h, frame, width, height)
+                if figure is not None:
+                    figures.append(figure)
+        return figures
+
+    def test_gap_closed_union_bridge_adds_pond_chain_figures(self):
+        width, height = 280, 200
+        rgb = bytearray([255]) * (width * height * 3)
+        west = [(50, 60), (110, 50), (120, 110), (60, 125)]
+        east = [(170, 65), (230, 60), (235, 115), (175, 120)]
+        _ink_polyline(rgb, width, west, close=True)
+        _ink_polyline(rgb, width, east, close=True)
+        for cx, cy in ((80, 80), (95, 95), (200, 85)):
+            index = (cy * width + cx) * 3
+            rgb[index : index + 3] = b"\x00\x00\x00"
+        image = RasterImage(width=width, height=height, rgb=bytes(rgb))
+        with_union = _gap_closed_figures(image)
+        without_union = self._gap_closed_figures_without_union(image)
+        self.assertGreater(len(with_union), len(without_union))
+
+    def test_gap_closed_union_bridge_radii_include_four_six_nine(self):
+        from fishy_pipeline.states.wi import shoreline as sl
+
+        source = Path(sl.__file__).read_text(encoding="utf-8")
+        self.assertIn("for bridge in (4, 6, 9):", source)
 
 
 class CartographicLineTest(unittest.TestCase):
@@ -3259,6 +3413,114 @@ class ManualSheetReviewTest(unittest.TestCase):
             left_cx = sum(p[0] for p in left) / len(left)
             right_cx = sum(p[0] for p in right) / len(right)
             self.assertLess(abs(chosen[0] - left_cx), abs(chosen[0] - right_cx))
+
+    def _shore_window_sheet_rows(self, hydro):
+        on_hydro = list(hydro)
+        off_sheet = [(260.0, 250.0), (340.0, 250.0), (340.0, 320.0), (260.0, 320.0)]
+        image = RasterImage(10, 10, bytes([255]) * 300)
+        full_row = {
+            "registration": _registration(0.86),
+            "ink": 0.20,
+            "cut_fraction": 0.0,
+            "ring": off_sheet,
+            "area": 1000.0,
+            "image": image,
+        }
+        window_row = {
+            "registration": _registration(0.74),
+            "ink": 0.18,
+            "cut_fraction": 0.0,
+            "ring": on_hydro,
+            "area": 900.0,
+            "image": image,
+        }
+        return full_row, window_row
+
+    def test_shore_window_fallback_wins_on_center_when_iou_within_margin(self):
+        hydro = [(40.0, 60.0), (120.0, 45.0), (120.0, 130.0), (35.0, 100.0)]
+        full_row, window_row = self._shore_window_sheet_rows(hydro)
+        page = Path("sheet.png")
+        masked = object()
+        self.assertGreater(georef._centroid_offset(full_row, hydro), georef._centroid_offset(window_row, hydro) + 0.08)
+        self.assertLessEqual(0.86 - 0.74, 0.12)
+
+        def fake_picked(image, path, hydro_ring, gcp_count):
+            if image is masked:
+                return [window_row], None
+            return [full_row], None
+
+        identity = lambda _image, _page, _hydro, _gcp, picked, *_args: picked
+        with patch.object(georef, "read_png", return_value=RasterImage(1, 1, bytes([255, 255, 255]))):
+            with patch.object(georef, "_blank_outside_window", return_value=masked):
+                with patch.object(georef, "_window_trace_wins", return_value=False):
+                    with patch.object(georef, "_apply_vector_road_mask", side_effect=identity):
+                        with patch.object(georef, "_apply_cartographic_mask", side_effect=identity):
+                            with patch.object(georef, "_picked_basins", side_effect=fake_picked):
+                                sheets, _error = georef._score_sheet_pages(
+                                    [page],
+                                    hydro_ring=hydro,
+                                    gcp_count=8,
+                                    windows={page: (0.0, 0.0, 0.55, 1.0)},
+                                )
+        self.assertEqual(sheets[0]["registration"].iou, window_row["registration"].iou)
+        self.assertEqual(sheets[0]["ring"], window_row["ring"])
+
+    def test_shore_window_fallback_loses_when_iou_margin_exceeded(self):
+        hydro = [(40.0, 60.0), (120.0, 45.0), (120.0, 130.0), (35.0, 100.0)]
+        full_row, window_row = self._shore_window_sheet_rows(hydro)
+        window_row["registration"] = _registration(0.71)
+        page = Path("sheet.png")
+        masked = object()
+        self.assertGreater(0.86 - 0.71, 0.12)
+
+        def fake_picked(image, path, hydro_ring, gcp_count):
+            if image is masked:
+                return [window_row], None
+            return [full_row], None
+
+        identity = lambda _image, _page, _hydro, _gcp, picked, *_args: picked
+        with patch.object(georef, "read_png", return_value=RasterImage(1, 1, bytes([255, 255, 255]))):
+            with patch.object(georef, "_blank_outside_window", return_value=masked):
+                with patch.object(georef, "_window_trace_wins", return_value=False):
+                    with patch.object(georef, "_apply_vector_road_mask", side_effect=identity):
+                        with patch.object(georef, "_apply_cartographic_mask", side_effect=identity):
+                            with patch.object(georef, "_picked_basins", side_effect=fake_picked):
+                                sheets, _error = georef._score_sheet_pages(
+                                    [page],
+                                    hydro_ring=hydro,
+                                    gcp_count=8,
+                                    windows={page: (0.0, 0.0, 0.55, 1.0)},
+                                )
+        self.assertEqual(sheets[0]["registration"].iou, full_row["registration"].iou)
+        self.assertEqual(sheets[0]["ring"], full_row["ring"])
+
+    def test_rejected_window_trace_does_not_replace_page_error(self):
+        ring = [(0.0, 0.0), (100.0, 0.0), (100.0, 80.0), (0.0, 80.0)]
+        page = Path("sheet.png")
+        full_error = "full-page trace failed"
+        window_error = "window trace failed"
+        masked = object()
+
+        def fake_picked(image, path, hydro, gcp_count):
+            if image is masked:
+                return [_sheet(0.70, 0.0, "sheet.png", ring)], window_error
+            return [_sheet(0.80, 0.0, "sheet.png", ring)], full_error
+
+        identity = lambda _image, _page, _hydro, _gcp, picked, *_args: picked
+        with patch.object(georef, "read_png", return_value=RasterImage(1, 1, bytes([255, 255, 255]))):
+            with patch.object(georef, "_blank_outside_window", return_value=masked):
+                with patch.object(georef, "_apply_vector_road_mask", side_effect=identity):
+                    with patch.object(georef, "_apply_cartographic_mask", side_effect=identity):
+                        with patch.object(georef, "_picked_basins", side_effect=fake_picked):
+                            with patch.object(georef, "_window_trace_wins", return_value=False):
+                                with patch.object(georef, "_centroid_offset", return_value=0.5):
+                                    _, error = georef._score_sheet_pages(
+                                        [page],
+                                        hydro_ring=ring,
+                                        gcp_count=4,
+                                        windows={page: (0.0, 0.0, 0.5, 1.0)},
+                                    )
+        self.assertEqual(error, full_error)
 
     def _identity_gcps(self) -> dict:
         return {

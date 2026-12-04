@@ -106,8 +106,7 @@ def _is_colored_bathymetry_pixel(red: int, green: int, blue: int) -> bool:
         return False
     if blue >= red + _COLOR_BLUE_MARGIN and blue >= green - 10:
         return True
-    # Other saturated poster ink (green-teal contours, legend blocks).
-    return chroma >= 22 and luminance < 235
+    return False
 
 
 def prepare_trace_mask(image: RasterImage) -> bytearray:
